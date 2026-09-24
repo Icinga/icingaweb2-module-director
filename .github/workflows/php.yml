@@ -96,19 +96,9 @@ jobs:
               "./vendor/icinga-php/legacy": "https://github.com/Icinga/icinga-php-legacy.git#snapshot"
             }
 
-      - name: Setup Icinga Web
-        run: |
-          git clone --depth 1 https://github.com/Icinga/icingaweb2.git _icingaweb2
-          ln -s `pwd` _icingaweb2/modules/director
-
-      - name: Setup Icinga Web test dependencies
-        run: composer require --working-dir=_icingaweb2 -n --no-progress mockery/mockery
-
-
       - name: PHPUnit with MySQL
         if: ${{ ! cancelled() }}
         env:
-          ICINGAWEB_LIBDIR: ./vendor/icinga-php
           ICINGAWEB_CONFIGDIR: test/config
           DIRECTOR_TESTDB_RES: Director MySQL TestDB
           DIRECTOR_TESTDB: director_test
@@ -116,12 +106,11 @@ jobs:
           DIRECTOR_TESTDB_PORT: ${{ job.services.mysql.ports['3306'] }}
           DIRECTOR_TESTDB_USER: director_test
           DIRECTOR_TESTDB_PASSWORD: director_test
-        run: phpunit --verbose --bootstrap _icingaweb2/test/php/bootstrap.php
+        run: phpunit --verbose --bootstrap "$PHPUNIT_BOOTSTRAP"
 
       - name: PHPUnit with PostgreSQL
         if: ${{ ! cancelled() }}
         env:
-          ICINGAWEB_LIBDIR: ./vendor/icinga-php
           ICINGAWEB_CONFIGDIR: test/config
           DIRECTOR_TESTDB_RES: Director PostgreSQL TestDB
           DIRECTOR_TESTDB: director_test
@@ -129,4 +118,4 @@ jobs:
           DIRECTOR_TESTDB_PORT: ${{ job.services.pgsql.ports['5432'] }}
           DIRECTOR_TESTDB_USER: director_test
           DIRECTOR_TESTDB_PASSWORD: director_test
-        run: phpunit --verbose --bootstrap _icingaweb2/test/php/bootstrap.php
+        run: phpunit --verbose --bootstrap "$PHPUNIT_BOOTSTRAP"
