@@ -17,6 +17,7 @@ use Icinga\Module\Director\Db;
 use Icinga\Module\Director\Db\Branch\BranchSupport;
 use Icinga\Module\Director\Db\Cache\PrefetchCache;
 use Icinga\Module\Director\Objects\HostGroupMembershipResolver;
+use Icinga\Module\Director\Objects\IcingaCommand;
 use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\Objects\IcingaHostGroup;
 use Icinga\Module\Director\Objects\IcingaObject;
@@ -148,6 +149,64 @@ class Sync
         }
 
         return $modified;
+    }
+
+    /**
+     * Assert that a run accepts the check commands of all objects it would store
+     *
+     * Stores nothing, so that a preview can fail like the run.
+     *
+     * @return void
+     *
+     * @throws IcingaException When an object sets a command that is not a check command
+     */
+    public function assertValidCheckCommands(): void
+    {
+        $updateOnly = $this->rule->get('update_policy') === 'update-only';
+        $validNames = null;
+        foreach ($this->prepare() as $object) {
+            if (
+                ! $object instanceof IcingaObject
+                || ! $object->hasRelation('check_command')
+                || ($updateOnly && ! $object->hasBeenLoadedFromDb())
+            ) {
+                continue;
+            }
+
+            $name = $object->getUnresolvedRelated('check_command');
+            if ($name !== null) {
+                // Many objects share few commands, so do not look up each reference.
+                $validNames ??= array_flip(IcingaCommand::fetchCheckCommandNames($this->db));
+                if (isset($validNames[$name])) {
+                    continue;
+                }
+            }
+
+            try {
+                $object->assertValidCheckCommand();
+            } catch (InvalidArgumentException $e) {
+                throw $this->createObjectException($object, $e);
+            }
+        }
+    }
+
+    /**
+     * Create the exception that names the object a sync failed for
+     *
+     * @param IcingaObject $object
+     * @param Exception $e
+     *
+     * @return IcingaException
+     */
+    protected function createObjectException(IcingaObject $object, Exception $e): IcingaException
+    {
+        return new IcingaException(
+            'Exception while syncing %s %s: %s',
+            get_class($object),
+            $object->getObjectName(),
+            $e->getMessage(),
+            $e
+        );
     }
 
     /**
@@ -872,6 +931,12 @@ class Sync
         $allowCreate = ! $updateOnly;
 
         try {
+            if ($this->store) {
+                // The store of a preview does not validate objects, and no transaction
+                // spans the stores of a DbObjectStore.
+                $this->assertValidCheckCommands();
+            }
+
             // A synced var only ever gets set by name, never linked to a property.
             // Do that here, once for the whole run, before anything is stored.
             ObjectCustomVariablePropertyLinker::linkSyncedObjects($objects, $db);
@@ -957,13 +1022,7 @@ class Sync
             }
 
             if ($object instanceof IcingaObject) {
-                throw new IcingaException(
-                    'Exception while syncing %s %s: %s',
-                    get_class($object),
-                    $object->getObjectName(),
-                    $e->getMessage(),
-                    $e
-                );
+                throw $this->createObjectException($object, $e);
             } else {
                 throw $e;
             }

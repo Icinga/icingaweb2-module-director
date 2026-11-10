@@ -24,6 +24,7 @@ use Icinga\Module\Director\IcingaConfig\IcingaConfigRenderer;
 use Icinga\Module\Director\IcingaConfig\IcingaConfigHelper as c;
 use Icinga\Module\Director\IcingaConfig\IcingaLegacyConfigHelper as c1;
 use Icinga\Module\Director\Repository\IcingaTemplateRepository;
+use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 use stdClass;
@@ -1781,9 +1782,72 @@ abstract class IcingaObject extends DbObject implements IcingaConfigRenderer
     protected function beforeStore()
     {
         $this->resolveUnresolvedRelatedProperties();
+        $this->assertCheckCommandIsACheckCommand();
         if ($this->gotImports()) {
             $this->imports()->getObjects();
         }
+    }
+
+    /**
+     * Assert that a new or changed check command reference points to a check command
+     *
+     * Icinga 2 runs only a CheckCommand as check command, see {@see IcingaCommand::getNonCheckCommandKind()}.
+     * A reference that the store does not change is not checked, so objects stored with another kind of command still
+     * load, render and store.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException When the object sets a command that is not a check command
+     */
+    protected function assertCheckCommandIsACheckCommand(): void
+    {
+        if (! $this->hasRelation('check_command') || ! $this->hasModifiedProperty('check_command_id')) {
+            return;
+        }
+
+        $id = $this->get('check_command_id');
+        $storedId = $this->getOriginalProperty('check_command_id');
+        if ($id === null || ($storedId !== null && (int) $storedId === (int) $id)) {
+            return;
+        }
+
+        $command = IcingaCommand::loadWithAutoIncId((int) $id, $this->getConnection());
+        $kind = $command->getNonCheckCommandKind();
+        if ($kind !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'Cannot use the %s "%s" as check command of %s "%s"',
+                $kind,
+                $command->getObjectName(),
+                $this->getShortTableName(),
+                $this->getObjectName(),
+            ));
+        }
+    }
+
+    /**
+     * Assert that a store of this object would accept its check command
+     *
+     * For callers that need to know it before they store or without storing. This resolves
+     * a check command that was set by name. The name of a missing command passes, and
+     * {@see store()} reports it. Objects without a check command always pass.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException When the object sets a command that is not a check command
+     */
+    public function assertValidCheckCommand(): void
+    {
+        $name = $this->hasRelation('check_command') ? $this->getUnresolvedRelated('check_command') : null;
+        if ($name !== null) {
+            // With prefetched commands, exists() misses a name in another case that the database finds.
+            if (IcingaCommand::loadOptional($name, $this->getConnection()) === null) {
+                return;
+            }
+
+            $this->resolveUnresolvedRelatedProperty('check_command_id');
+        }
+
+        $this->assertCheckCommandIsACheckCommand();
     }
 
     /**

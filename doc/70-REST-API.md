@@ -175,6 +175,15 @@ trigger a 404 response. Please note that when modifying the Host object, the
 body for response 200 will show the Host object, as that's the one that has
 been modified.
 
+### Check command
+
+The `check_command` of a host or service must name a check command. A request that sets a
+command template, a notification command or an event command fails with HTTP 422. A
+command without its own command type gets it from the command templates it imports.
+Objects that already use another kind of command keep it until a request changes their
+check command. The check applies to writes of hosts and services. A request that changes
+a command that a host or service already uses into another kind of command is not checked.
+
 ### Example
 
 GET director/host?name=pe2015.example.com
