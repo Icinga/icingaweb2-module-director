@@ -24,6 +24,7 @@ use Icinga\Module\Director\IcingaConfig\IcingaConfigRenderer;
 use Icinga\Module\Director\IcingaConfig\IcingaConfigHelper as c;
 use Icinga\Module\Director\IcingaConfig\IcingaLegacyConfigHelper as c1;
 use Icinga\Module\Director\Repository\IcingaTemplateRepository;
+use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 use stdClass;
@@ -1776,9 +1777,72 @@ abstract class IcingaObject extends DbObject implements IcingaConfigRenderer
     protected function beforeStore()
     {
         $this->resolveUnresolvedRelatedProperties();
+        $this->assertCheckCommandIsACheckCommand();
         if ($this->gotImports()) {
             $this->imports()->getObjects();
         }
+    }
+
+    /**
+     * Assert that a new or changed check command reference points to a check command
+     *
+     * Icinga 2 runs only a CheckCommand as check command, see {@see IcingaCommand::getNonCheckCommandKind()}.
+     * {@see beforeStore()} runs this for stores to the database and {@see assertCheckCommandForBranchStore()} for
+     * stores to a configuration branch. A reference that the store does not change is not checked, so objects stored
+     * with another kind of command still load, render and store.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException When the object sets a command that is not a check command
+     */
+    protected function assertCheckCommandIsACheckCommand(): void
+    {
+        if (! $this->hasRelation('check_command') || ! $this->hasModifiedProperty('check_command_id')) {
+            return;
+        }
+
+        $id = $this->get('check_command_id');
+        $storedId = $this->getOriginalProperty('check_command_id');
+        if ($id === null || ($storedId !== null && (int) $storedId === (int) $id)) {
+            return;
+        }
+
+        $command = IcingaCommand::loadWithAutoIncId((int) $id, $this->getConnection());
+        $kind = $command->getNonCheckCommandKind();
+        if ($kind !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'Cannot use the %s "%s" as check command of %s "%s"',
+                $kind,
+                $command->getObjectName(),
+                $this->getShortTableName(),
+                $this->getObjectName(),
+            ));
+        }
+    }
+
+    /**
+     * Assert before a store to a configuration branch that the check command is a check command
+     *
+     * A branch store does not run {@see beforeStore()}. This resolves the check command reference and checks it like a
+     * store to the database, so that a sync preview fails like the run. Other references stay unresolved, because they
+     * can point to objects that exist only in the branch. A command that exists only in the branch cannot be checked.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException When the object sets a command that is not a check command
+     */
+    public function assertCheckCommandForBranchStore(): void
+    {
+        $name = $this->hasRelation('check_command') ? $this->getUnresolvedRelated('check_command') : null;
+        if ($name !== null) {
+            if (! IcingaCommand::exists($name, $this->getConnection())) {
+                return;
+            }
+
+            $this->resolveUnresolvedRelatedProperty('check_command_id');
+        }
+
+        $this->assertCheckCommandIsACheckCommand();
     }
 
     /**
