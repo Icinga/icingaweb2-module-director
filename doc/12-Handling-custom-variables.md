@@ -341,6 +341,35 @@ Variable` action of its own.
   child template or the object itself can add further entries without
   losing the ones defined on parent templates.
 
+Saving keeps every variable that you did not edit as it is stored. Numbers and booleans
+keep their type, and lists and dictionaries keep their shape. An empty text or list that
+overrides an inherited value stays in place. To inherit the value again, save any other
+value first, then clear the field and save once more. A save without edits reports
+`There is nothing to change.`
+
+A save without edits also keeps the values in a browser without JavaScript. A list field
+in such a browser keeps its items and adds the items you type, separated by commas, such
+as `primary,0`. Removing items, and so inheriting a list again, needs JavaScript. A
+required list that inherits no value needs at least one typed item there. Otherwise the
+tab cannot be saved.
+
+The form cannot show some values that the REST API or an import can store. Any save of the
+tab can change or remove them, even when you only edit another variable:
+
+* Text with line breaks or HTML character references, such as `&amp;`. A dictionary entry
+  with such a name also loses its `Sensitive` values.
+* A value that does not match the type of the variable, such as a boolean in a `String`
+  variable.
+* A `Data List Strict` value that the list does not offer.
+* An empty text, `false` or `null` at the end of a list.
+* Empty dictionary fields, and fields or items that the variable does not define.
+
+Editing a part of a list, a `fixed-dictionary` or a `fixed-array` stores the whole value
+again. The other numbers of a list become text. A `fixed-dictionary` or `fixed-array`
+loses everything that the variable does not define, and its other numbers without a value
+are stored as `0`. Editing a part of an inherited `fixed-dictionary` or `fixed-array` does
+not copy its other inherited values to the object.
+
 Removing an imported template can also remove a value that only got there
 because of it. If an object had overridden a value it inherited from a
 template, and that template is no longer imported (directly or through

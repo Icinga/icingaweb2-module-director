@@ -119,6 +119,18 @@ class DictionaryItem extends FieldsetElement
         return $entries;
     }
 
+    /**
+     * Get the text that stands for a stored value of a non-strict datalist that takes strings
+     *
+     * @param mixed $value
+     *
+     * @return string The entry name or free text, empty for a value that the field cannot show
+     */
+    private static function getDatalistText(mixed $value): string
+    {
+        return is_string($value) || is_int($value) || is_float($value) ? (string) $value : '';
+    }
+
     protected function assemble(): void
     {
         if (empty($this->fields)) {
@@ -305,6 +317,12 @@ class DictionaryItem extends FieldsetElement
                     $fieldset = new HtmlElement('fieldset');
                     $this->registerElement($listEntriesInput);
                     $searchInput = $this->createElement('hidden', "{$valElementName}-search", ['ignore' => true]);
+                    // The completion script looks this field up as "<name of the text input>-search", by name or
+                    // ID. The nested name differs, so only the ID lets the script submit the chosen entry.
+                    $searchInput->getAttributes()->registerAttributeCallback(
+                        'id',
+                        fn(): string => sprintf('%s[%s]-search', $this->getValueOfNameAttribute(), $valElementName),
+                    );
                     $this->registerElement($searchInput);
                     $fieldset->addHtml($searchInput);
                     $labelInput = $this->createElement('hidden', "{$valElementName}-label", ['ignore' => true]);
@@ -480,12 +498,26 @@ class DictionaryItem extends FieldsetElement
             ($this->fields['value_type'] ?? null) === 'datalist-non-strict'
             && self::fetchItemType(Uuid::fromBytes($this->fields['uuid'])) === 'string'
         ) {
-            $datalistEntries = array_flip(self::fetchDataListEntries(Uuid::fromBytes($this->fields['uuid'])));
+            $labels = self::fetchDataListEntries(Uuid::fromBytes($this->fields['uuid']));
+            $datalistEntries = array_flip($labels);
             $varValue = is_string($values['var'] ?? null) ? $values['var'] : '';
             $values['var'] = $varValue;
+            $searchValue = is_string($values['var-search'] ?? null) ? $values['var-search'] : '';
 
-            if (isset($datalistEntries[$varValue])) {
-                $values['var-search'] = $datalistEntries[$varValue];
+            if (isset($labels[$searchValue]) && $labels[$searchValue] === $varValue) {
+                // The field shows the stored entry, or the user chose this one.
+                $values['var-label'] = $varValue;
+            } elseif (
+                $varValue !== ''
+                && $searchValue === $varValue
+                && $varValue === self::getDatalistText($this->fields['value'] ?? null)
+            ) {
+                // The field still shows the stored text, see prepare(). Keep it, also when it is the label of
+                // an entry. Otherwise an untouched save would store the name of that entry instead.
+                $values['var-search'] = $varValue;
+            } elseif (isset($datalistEntries[$varValue])) {
+                // PHP turns a numeric entry name into an integer key.
+                $values['var-search'] = (string) $datalistEntries[$varValue];
                 $values['var-label'] = $varValue;
             } else {
                 $values['var-search'] = $varValue;
@@ -569,7 +601,7 @@ class DictionaryItem extends FieldsetElement
             $dataListEntries = self::fetchDataListEntries(Uuid::fromBytes($property['uuid']));
             $values['inherited'] = $property['inherited'] ?? '';
             $values['inherited_from'] = $property['inherited_from'] ?? '';
-            $value = is_string($property['value'] ?? null) ? $property['value'] : '';
+            $value = self::getDatalistText($property['value'] ?? null);
             if (isset($dataListEntries[$value])) {
                 $values['var'] = $dataListEntries[$value];
                 $values['var-search'] = $value;
@@ -783,7 +815,8 @@ class DictionaryItem extends FieldsetElement
      * Whether this item's own value is unchanged from what it started with
      *
      * Lets a parent fixed-array/fixed-dictionary tell an untouched child from an
-     * edited one. Resubmitting an already stored value must never count as a touch.
+     * edited one. Resubmitting an already stored value must never count as a touch,
+     * also when the field submits it as text, such as a number or the terms of an array.
      *
      * @return bool
      */
@@ -799,7 +832,10 @@ class DictionaryItem extends FieldsetElement
             return true;
         }
 
-        $submitted = $itemValue->getValue();
+        // The text input of a non-strict datalist shows the label of the entry. The search field holds its name.
+        $submitted = $this->hasElement('var-search')
+            ? $this->getElement('var-search')->getValue()
+            : $itemValue->getValue();
         if ($submitted === '') {
             $submitted = null;
         }
@@ -814,7 +850,22 @@ class DictionaryItem extends FieldsetElement
             return true;
         }
 
-        return $submitted === $stored;
+        if ($submitted === $stored) {
+            return true;
+        }
+
+        // A submitted field holds the text it shows.
+        if (is_int($stored) || is_float($stored)) {
+            // A number renders as this text.
+            return $submitted === (string) $stored;
+        }
+
+        if (is_array($stored) && $itemValue instanceof ArrayElement) {
+            // The terms show their items as this text, see ArrayElement::setValue().
+            return $submitted === array_map(strval(...), $stored);
+        }
+
+        return false;
     }
 
     /**
@@ -858,6 +909,11 @@ class DictionaryItem extends FieldsetElement
             && self::fetchItemType(Uuid::fromBytes($this->fields['uuid'])) === 'string'
         ) {
             $values['value'] = $this->getElement('var-search')->getValue();
+            $stored = $this->fields['value'] ?? null;
+            if ((is_int($stored) || is_float($stored)) && $values['value'] === self::getDatalistText($stored)) {
+                // An untouched field keeps a stored number as a number.
+                $values['value'] = $stored;
+            }
         } else {
             $type = $this->fields['value_type'] ?? '';
             $parentType = $this->getElement('parent_type')->getValue();
@@ -889,16 +945,12 @@ class DictionaryItem extends FieldsetElement
                 $values['value'] = $itemValue->getValue() ?? $defaultValue;
             }
 
-            // If a sensitive field still has the DUMMYPASSWORD placeholder, keep the old
-            // secret. A stored value of "0" is still a real, previously-set secret, not
-            // an absent one - only null/'' (never actually set, or explicitly cleared)
-            // skip the restore.
+            // An untouched field keeps the stored value with its type, so a number stays a number. A
+            // sensitive field still has the DUMMYPASSWORD placeholder then, which keeps the old secret.
+            // A stored value of "0" is still a real, previously-set secret, not an absent one.
             if (
-                $type === 'sensitive'
-                && $itemValue instanceof SensitiveElement
-                && $itemValue->wasSubmittedUnchanged()
-                && ($this->fields['value'] ?? null) !== null
-                && ($this->fields['value'] ?? '') !== ''
+                ! CustomVariablesForm::isValueUnset($this->fields['value'] ?? null)
+                && $this->isUnchanged()
             ) {
                 $values['value'] = $this->fields['value'];
             }

@@ -553,18 +553,17 @@ class CustomVariablesForm extends CompatForm
 
             if (is_array($value) && ! empty($value)) {
                 if ($property['value_type'] === 'dynamic-dictionary') {
-                    // Keep numeric entry names as dictionary keys through storage and overrides.
-                    $value = (object) array_map(function ($entry) {
-                        if (! is_array($entry)) {
-                            return $entry;
-                        }
-
-                        $filtered = self::filterEmpty($entry);
-
-                        return empty($filtered) ? (object) [] : $filtered;
-                    }, $value);
+                    // Keep numeric entry and field names as dictionary keys through storage and overrides.
+                    $value = (object) array_map(
+                        fn($entry): mixed => is_array($entry) ? (object) self::filterEmpty($entry) : $entry,
+                        $value,
+                    );
                 } else {
                     $value = self::filterEmpty($value);
+                    if ($property['value_type'] === 'fixed-dictionary' && $value !== []) {
+                        // Keep numeric field names as dictionary keys through storage and overrides.
+                        $value = (object) $value;
+                    }
                 }
             }
 
@@ -607,12 +606,15 @@ class CustomVariablesForm extends CompatForm
             }
 
             if (self::isValueUnset($value)) {
+                // A stored empty text, list or dictionary that the field still shows stays. It can override an
+                // inherited value, which would apply again without it.
+                $isStoredEmpty = isset($property['value']) && self::isValueUnset($property['value']);
                 if ($isOverrideServiceVars) {
-                    if (isset($overrideVars[$key])) {
+                    if (! $isStoredEmpty && isset($overrideVars[$key])) {
                         unset($overrideVars[$key]);
                         $this->varsHasBeenModified = true;
                     }
-                } else {
+                } elseif (! $isStoredEmpty) {
                     $vars->set($key, null);
                 }
             } else {
