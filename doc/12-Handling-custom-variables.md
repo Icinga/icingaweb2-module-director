@@ -408,10 +408,11 @@ Only a Data field whose custom variable already exists and matches it (same type
 same datalist, every template assignment carried over) is removed. Anything else
 is kept and reported with the reason. If a template assignment is missing, add
 the custom variable to that template, or remove the Data field from it, then run
-the cleanup again. A changed "required" flag doesn't block the cleanup, the one
-on the custom variable is kept and a notice is printed. A `var_filter` on a
-removed field's assignment is lost with it, the command prints a warning for
-each one. Baskets created earlier still contain the removed Data fields, so take
+the cleanup again. Data fields without a matching custom variable, for example
+ones that could not be migrated, are left as they are and are not counted. A
+changed "required" flag doesn't block the cleanup, the one on the custom
+variable is kept and a notice is printed. A `var_filter` on a removed field's
+assignment is lost with it, the command prints a warning for each one. Baskets created earlier still contain the removed Data fields, so take
 a new snapshot afterwards if you rely on them.
 
 Only fields matching **all** of the following are migrated; everything
