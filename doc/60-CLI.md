@@ -525,7 +525,27 @@ Run with `--verbose` to see the reason for each one.
 Removes Data Fields that an earlier run migrated without `--delete`, together
 with their template assignments. A Data Field is only removed when a matching
 Custom Variable exists. If the type, the Data List or any template assignment
-differs, the Data Field is kept and the reason is printed.
+differs, the Data Field is kept and the reason is printed. A Data Field whose
+Data List no longer exists is kept as well, and `migrate datafields` skips it.
+Pick an existing list for it, or remove it, and run the command again.
+
+The cleanup only looks at Data Fields that already have a Custom Variable with
+the same name. All other Data Fields stay as they are and are not mentioned in
+the output. These are:
+
+* Data Fields that were never migrated because their type is not supported
+* Data Fields that were never migrated because another Data Field has the same
+  name
+* Data Fields that have no Custom Variable yet
+
+At the end, the command prints two numbers: how many Data Fields were removed,
+and how many were kept. Each kept Data Field is listed above the numbers with
+the reason. To see which Data Fields can't be migrated at all, run
+`icingacli director migrate summary`.
+
+The names have to be spelled exactly the same, upper and lower case included.
+Icinga treats `snmpCommunity` and `snmpcommunity` as two different custom
+variables, so a Data Field whose Custom Variable only differs in case is kept.
 
 A template assignment that is missing on the Custom Variable keeps the Data
 Field, and the message names the template. Add the Custom Variable to that
@@ -539,8 +559,32 @@ A `var_filter` on a template assignment can't be carried over, so it is lost
 once the Data Field is removed. The command prints a warning for each one, also
 with `--dry-run`.
 
-Run the cleanup while nobody is editing Data Fields, like the migration itself.
-A template assignment added while it runs may be removed without being checked.
+Some Data Fields are kept because the older editors still need them:
+
+* A Data Field on a template that a Dictionary Data Field uses for its
+  entries, or on a template that one imports. The Dictionary editor still
+  builds its form from those Data Fields.
+* A Data Field on a command that a host or service uses as its check command,
+  or on a command template it imports. Host and service forms still pick up
+  those Data Fields.
+
+A value set after the migration, for example with `host set --vars.*`, doesn't
+know yet which Custom Variable it belongs to. If it stays that way, removing the
+Custom Variable from a template later leaves the value behind. So the cleanup
+connects these values to their Custom Variable first. It only does that when the
+host, or one of its templates, has the Custom Variable. If even one value has
+none, the cleanup can't tell where it belongs and keeps the Data Field.
+
+Before deleting anything, the cleanup checks everything again and locks what it
+checked. Until it's done, nobody can remove a Custom Variable from a template,
+change or delete it, or add a Data Field to a template. Those edits wait a
+moment. If the cleanup can't get its locks, it stops without deleting anything,
+and you can simply run it again.
+
+Some edits can't be locked: a value set with `host set --vars.*`, a new
+Dictionary Data Field, or a check command given to a host or service. So it's
+still best to run the cleanup while nobody is editing, like the migration
+itself.
 
 #### Examples
 
