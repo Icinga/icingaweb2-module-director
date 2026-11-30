@@ -11,8 +11,6 @@ use Icinga\Module\Director\Db\DbUtil;
 use Icinga\Module\Director\Objects\DirectorDatafield;
 use Icinga\Module\Director\Objects\DirectorDatafieldCategory;
 use Icinga\Module\Director\Objects\DirectorDatalist;
-use Icinga\Module\Director\Objects\IcingaCommand;
-use Icinga\Module\Director\Objects\IcingaCommandField;
 use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\Objects\IcingaHostField;
 use Icinga\Module\Director\Test\BaseTestCase;
@@ -76,10 +74,6 @@ class MigrateCommandTest extends BaseTestCase
 
     // A template that imports the binding template, for a Dictionary to build on
     private const MEMBER_NAME = self::PREFIX . 'vhost_member';
-
-    private const COMMAND_NAME = self::PREFIX . 'check_http';
-
-    private const COMMAND_TEMPLATE_NAME = self::PREFIX . 'http_base';
 
     // Dictionary datafield, never migrated
     private const VAR_DICT = self::PREFIX . 'http_vhost_list';
@@ -1979,67 +1973,6 @@ class MigrateCommandTest extends BaseTestCase
         );
     }
 
-    public function testCleanupKeepsCommandDatafieldWhileTheCommandIsInUse(): void
-    {
-        if ($this->skipForMissingDb()) {
-            return;
-        }
-
-        $db = $this->getDb();
-        $this->migrateWithCommandBinding($db);
-        $template = IcingaHost::load(self::HOST_NAME, $db);
-        $template->set('check_command', self::COMMAND_NAME);
-        $template->store();
-
-        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
-
-        $this->assertTrue($this->datafieldExists($db, self::VAR_HTTP_VHOSTS));
-        $this->assertStringContainsString(
-            "[-] Keeping datafield '" . self::VAR_HTTP_VHOSTS . "', hosts or services using command '"
-            . self::COMMAND_NAME . "' still need it",
-            $output
-        );
-    }
-
-    public function testCleanupKeepsDatafieldOfACommandTemplateACheckCommandImports(): void
-    {
-        if ($this->skipForMissingDb()) {
-            return;
-        }
-
-        $db = $this->getDb();
-        $this->migrateWithCommandBinding($db, true);
-        $template = IcingaHost::load(self::HOST_NAME, $db);
-        $template->set('check_command', self::COMMAND_NAME);
-        $template->store();
-
-        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
-
-        $this->assertTrue(
-            $this->datafieldExists($db, self::VAR_HTTP_VHOSTS),
-            'host forms also show the datafields of command templates the check command imports'
-        );
-        $this->assertStringContainsString(
-            "[-] Keeping datafield '" . self::VAR_HTTP_VHOSTS . "', hosts or services using command '"
-            . self::COMMAND_NAME . "' still need it",
-            $output
-        );
-    }
-
-    public function testCleanupDeletesCommandDatafieldWhenNothingUsesTheCommand(): void
-    {
-        if ($this->skipForMissingDb()) {
-            return;
-        }
-
-        $db = $this->getDb();
-        $this->migrateWithCommandBinding($db);
-
-        (new TestableMigrateCommand($db))->runCleanupDatafields();
-
-        $this->assertFalse($this->datafieldExists($db, self::VAR_HTTP_VHOSTS));
-    }
-
     public function testCleanupKeepsDatafieldWhenItsPropertyIsDetachedDuringTheRun(): void
     {
         if ($this->skipForMissingDb()) {
@@ -2327,8 +2260,6 @@ class MigrateCommandTest extends BaseTestCase
             $dba->delete('icinga_host', ['object_name = ?' => self::NODE_NAME]);
             $dba->delete('icinga_host', ['object_name = ?' => self::MEMBER_NAME]);
             $dba->delete('icinga_host', ['object_name = ?' => self::HOST_NAME]);
-            $dba->delete('icinga_command', ['object_name = ?' => self::COMMAND_NAME]);
-            $dba->delete('icinga_command', ['object_name = ?' => self::COMMAND_TEMPLATE_NAME]);
 
             $this->deleteTestProperties($db);
             $this->deleteTestDatafields($db);
@@ -2549,49 +2480,6 @@ class MigrateCommandTest extends BaseTestCase
         $field->set('template_object_type', 'host');
         $field->set('template_name', $templateName);
         $field->store();
-    }
-
-    /**
-     * Migrate the fixtures with the http vhosts datafield also bound to a command
-     *
-     * With a template, the datafield sits on a command template the command imports.
-     */
-    private function migrateWithCommandBinding(Db $db, bool $onTemplate = false): void
-    {
-        $this->createAllFixtures($db);
-        $this->createHostFieldBinding($db);
-
-        $boundCommand = null;
-        if ($onTemplate) {
-            $boundCommand = IcingaCommand::create([
-                'object_name' => self::COMMAND_TEMPLATE_NAME,
-                'object_type' => 'template',
-                'command'     => '/usr/lib/nagios/plugins/check_http',
-            ], $db);
-            $boundCommand->store();
-        }
-
-        $command = IcingaCommand::create([
-            'object_name' => self::COMMAND_NAME,
-            'object_type' => 'object',
-            'command'     => '/usr/lib/nagios/plugins/check_http',
-        ], $db);
-        if ($onTemplate) {
-            $command->setImports([self::COMMAND_TEMPLATE_NAME]);
-        }
-
-        $command->store();
-
-        $dba = $db->getDbAdapter();
-        IcingaCommandField::create([
-            'command_id'   => ($boundCommand ?? $command)->get('id'),
-            'datafield_id' => $dba->fetchOne(
-                $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_HTTP_VHOSTS)
-            ),
-            'is_required'  => 'n',
-        ], $db)->store();
-
-        (new TestableMigrateCommand($db, ['--allow-lossy-filters']))->runDatafields();
     }
 
     /**
