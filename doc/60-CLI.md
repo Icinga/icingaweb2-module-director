@@ -559,14 +559,9 @@ A `var_filter` on a template assignment can't be carried over, so it is lost
 once the Data Field is removed. The command prints a warning for each one, also
 with `--dry-run`.
 
-Some Data Fields are kept because the older editors still need them:
-
-* A Data Field on a template that a Dictionary Data Field uses for its
-  entries, or on a template that one imports. The Dictionary editor still
-  builds its form from those Data Fields.
-* A Data Field on a command that a host or service uses as its check command,
-  or on a command template it imports. Host and service forms still pick up
-  those Data Fields.
+A Data Field on a template that a Dictionary Data Field uses for its entries,
+or on a template that one imports, is kept too. The Dictionary editor still
+builds its form from those Data Fields.
 
 A value set after the migration, for example with `host set --vars.*`, doesn't
 know yet which Custom Variable it belongs to. If it stays that way, removing the
@@ -581,10 +576,9 @@ change or delete it, or add a Data Field to a template. Those edits wait a
 moment. If the cleanup can't get its locks, it stops without deleting anything,
 and you can simply run it again.
 
-Some edits can't be locked: a value set with `host set --vars.*`, a new
-Dictionary Data Field, or a check command given to a host or service. So it's
-still best to run the cleanup while nobody is editing, like the migration
-itself.
+A value set with `host set --vars.*` or a new Dictionary Data Field can't be
+locked. So it's still best to run the cleanup while nobody is editing, like the
+migration itself.
 
 #### Examples
 
