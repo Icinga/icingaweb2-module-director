@@ -5,16 +5,23 @@
 
 namespace Tests\Icinga\Module\Director\Objects;
 
+use Icinga\Module\Director\CustomVariable\PropertyDetachmentCleaner;
 use Icinga\Module\Director\Db;
 use Icinga\Module\Director\Db\DbUtil;
 use Icinga\Module\Director\Objects\DirectorDatafield;
 use Icinga\Module\Director\Objects\DirectorDatafieldCategory;
 use Icinga\Module\Director\Objects\DirectorDatalist;
+use Icinga\Module\Director\Objects\IcingaCommand;
+use Icinga\Module\Director\Objects\IcingaCommandField;
 use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\Objects\IcingaHostField;
 use Icinga\Module\Director\Test\BaseTestCase;
+use PDOException;
 use Ramsey\Uuid\Uuid;
+use RuntimeException;
 use Tests\Icinga\Module\Director\Lib\Objects\TestableMigrateCommand;
+use Zend_Db_Exception;
+use Zend_Db_Statement_Exception;
 
 class MigrateCommandTest extends BaseTestCase
 {
@@ -64,6 +71,25 @@ class MigrateCommandTest extends BaseTestCase
 
     private const HOST_NAME = self::PREFIX . 'binding_host';
 
+    // A host importing the binding template
+    private const NODE_NAME = self::PREFIX . 'web01';
+
+    // A template that imports the binding template, for a Dictionary to build on
+    private const MEMBER_NAME = self::PREFIX . 'vhost_member';
+
+    private const COMMAND_NAME = self::PREFIX . 'check_http';
+
+    private const COMMAND_TEMPLATE_NAME = self::PREFIX . 'http_base';
+
+    // Dictionary datafield, never migrated
+    private const VAR_DICT = self::PREFIX . 'http_vhost_list';
+
+    // Data List datafield without a list ID, like a basket import whose list was missing
+    private const VAR_OS_FAMILY = self::PREFIX . 'os_family';
+
+    // A Data List ID no list has, like one deleted straight in the database
+    private const MISSING_LIST_ID = 2147480000;
+
     private const MIGRATABLE = [
         self::VAR_ENV,
         self::VAR_HTTP_VHOSTS,
@@ -94,6 +120,8 @@ class MigrateCommandTest extends BaseTestCase
         self::VAR_CASE_EXISTING,
         self::PREFIX . 'tls_cert_path',
         self::PREFIX . 'tls_key_path',
+        self::VAR_DICT,
+        self::VAR_OS_FAMILY,
     ];
 
     public function testDryRunPrintsWhatWouldMigrateWithoutWriting(): void
@@ -1144,10 +1172,10 @@ class MigrateCommandTest extends BaseTestCase
         }
 
         $this->assertStringContainsString(
-            'Total number of datafields deleted: ' . count(self::MIGRATABLE),
+            'Total number of migrated datafields deleted: ' . count(self::MIGRATABLE),
             $output
         );
-        $this->assertStringContainsString('Total number of datafields kept: 0', $output);
+        $this->assertStringContainsString('Total number of datafields kept because of a conflict: 0', $output);
     }
 
     public function testCleanupKeepsDatafieldsThatCanNotBeMigrated(): void
@@ -1159,10 +1187,13 @@ class MigrateCommandTest extends BaseTestCase
         $db = $this->getDb();
         $this->migrateEarlier($db);
 
-        (new TestableMigrateCommand($db))->runCleanupDatafields();
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
 
         $this->assertTrue($this->datafieldExists($db, self::VAR_SQL_QUERY), 'Unsupported type must stay');
         $this->assertTrue($this->datafieldExists($db, self::VAR_DUP), 'Duplicate names must stay');
+        $this->assertStringNotContainsString("Keeping datafield '" . self::VAR_SQL_QUERY . "'", $output);
+        $this->assertStringNotContainsString("Keeping datafield '" . self::VAR_DUP . "'", $output);
+        $this->assertStringContainsString('Total number of datafields kept because of a conflict: 0', $output);
     }
 
     public function testCleanupDryRunWritesNothing(): void
@@ -1176,7 +1207,14 @@ class MigrateCommandTest extends BaseTestCase
 
         $output = (new TestableMigrateCommand($db, ['--dry-run', '--verbose']))->runCleanupDatafields();
 
-        $this->assertStringContainsString('that would be deleted: ' . count(self::MIGRATABLE), $output);
+        $this->assertStringContainsString(
+            'Total number of migrated datafields that would be deleted: ' . count(self::MIGRATABLE),
+            $output
+        );
+        $this->assertStringContainsString(
+            'Total number of datafields that would be kept because of a conflict: 0',
+            $output
+        );
         $this->assertStringContainsString("[*] Would delete datafield '" . self::VAR_ENV . "'", $output);
         $this->assertStringNotContainsString('[+] Deleted', $output);
 
@@ -1348,10 +1386,11 @@ class MigrateCommandTest extends BaseTestCase
             . " but the datafield would migrate as 'number'",
             $output
         );
+        $this->assertStringContainsString('Total number of datafields kept because of a conflict: 1', $output);
         $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
     }
 
-    public function testCleanupMatchesNamesRegardlessOfCase(): void
+    public function testCleanupDryRunSaysWhyADatafieldIsKept(): void
     {
         if ($this->skipForMissingDb()) {
             return;
@@ -1363,14 +1402,77 @@ class MigrateCommandTest extends BaseTestCase
         $dba = $db->getDbAdapter();
         $dba->update(
             'director_property',
-            ['key_name' => strtoupper(self::VAR_ENV)],
-            $dba->quoteInto('key_name = ?', self::VAR_ENV)
+            ['value_type' => 'string'],
+            $dba->quoteInto('key_name = ?', self::VAR_CHECK_INTERVAL)
         );
+
+        $output = (new TestableMigrateCommand($db, ['--dry-run']))->runCleanupDatafields();
+
+        $this->assertStringContainsString(
+            "[-] Keeping datafield '" . self::VAR_CHECK_INTERVAL . "', its property is a 'string'"
+            . " but the datafield would migrate as 'number'",
+            $output
+        );
+        $this->assertStringContainsString(
+            'Total number of datafields that would be kept because of a conflict: 1',
+            $output
+        );
+    }
+
+    public function testCleanupKeepsDatafieldWhenItsPropertyIsSpelledInAnotherCase(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db);
+        $node = $this->createNode($db, false);
+        $node->set('vars.' . self::VAR_HIDDEN, 'public-ro');
+        $node->store();
+
+        // Someone renamed the property, Icinga sees that as another custom variable
+        $renamed = self::PREFIX . 'SNMP_Community';
+        $dba = $db->getDbAdapter();
+        $dba->update('director_property', ['key_name' => $renamed], $dba->quoteInto('key_name = ?', self::VAR_HIDDEN));
 
         $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
 
-        $this->assertStringNotContainsString('Keeping', $output);
-        $this->assertFalse($this->datafieldExists($db, self::VAR_ENV));
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_HIDDEN . "', its property is spelled '$renamed',"
+            . ' the names must match exactly',
+            $output
+        );
+        $this->assertTrue(
+            $this->datafieldExists($db, self::VAR_HIDDEN),
+            'the datafield still masks the stored value, it must stay'
+        );
+        $this->assertNull(
+            $this->storedPropertyUuid($db, $node, self::VAR_HIDDEN),
+            'the value must not get linked to a property spelled differently'
+        );
+        $this->assertFalse($this->datafieldExists($db, self::VAR_ENV), 'Datafields that are fine must still go');
+    }
+
+    public function testCleanupDeletesDatafieldWithAMixedCaseNameSpelledTheSame(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        DirectorDatafield::create([
+            'varname'  => self::VAR_CASE_EXISTING,
+            'caption'  => 'Datacenter',
+            'datatype' => 'Icinga\Module\Director\DataType\DataTypeString',
+        ], $db)->store();
+        (new TestableMigrateCommand($db))->runDatafields();
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertStringNotContainsString("Keeping datafield '" . self::VAR_CASE_EXISTING . "'", $output);
+        $this->assertFalse($this->datafieldExists($db, self::VAR_CASE_EXISTING));
     }
 
     public function testCleanupKeepsDatafieldLinkedToADifferentDatalist(): void
@@ -1394,11 +1496,145 @@ class MigrateCommandTest extends BaseTestCase
         $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
 
         $this->assertStringContainsString(
-            "Keeping datafield '" . self::VAR_ENV_CHOICES . "', its property is linked to a different datalist",
+            "Keeping datafield '" . self::VAR_ENV_CHOICES . "', its property uses a different Data List",
             $output
         );
         $this->assertTrue($this->datafieldExists($db, self::VAR_ENV_CHOICES));
         $this->assertFalse($this->datafieldExists($db, self::VAR_ENV_SUGGEST));
+    }
+
+    public function testCleanupKeepsADataListFieldWithoutListIdWhenItsPropertyUsesAList(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        $this->createOsFamilyField($db);
+        (new TestableMigrateCommand($db))->runDatafields();
+
+        // Someone picked a list on the property later
+        $dba = $db->getDbAdapter();
+        $listUuid = DirectorDatalist::load(self::LIST_NAME, $db)->get('uuid');
+        $dba->insert('director_property_datalist', [
+            'property_uuid' => $this->quotedPropertyUuid($db, self::VAR_OS_FAMILY),
+            'list_uuid'     => DbUtil::quoteBinaryCompat($listUuid, $dba),
+        ]);
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_OS_FAMILY . "', it has no Data List set but its property uses one",
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_OS_FAMILY));
+        $this->assertFalse(
+            $this->datafieldExists($db, self::VAR_ENV_CHOICES),
+            'Datafields that are fine must still go'
+        );
+    }
+
+    public function testCleanupDeletesADataListFieldWithoutListIdWhenItsPropertyHasNoListEither(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        $this->createOsFamilyField($db);
+        (new TestableMigrateCommand($db))->runDatafields();
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertStringNotContainsString("Keeping datafield '" . self::VAR_OS_FAMILY . "'", $output);
+        $this->assertFalse($this->datafieldExists($db, self::VAR_OS_FAMILY));
+    }
+
+    public function testCleanupKeepsADataListFieldWhenItsPropertyHasNoList(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db);
+
+        // Someone took the list off the property later
+        $dba = $db->getDbAdapter();
+        $dba->delete(
+            'director_property_datalist',
+            'property_uuid = ' . $this->quotedPropertyUuid($db, self::VAR_ENV_CHOICES)
+        );
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_ENV_CHOICES . "', it uses a Data List but its property has none",
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_ENV_CHOICES));
+    }
+
+    public function testMigrationSkipsADataListFieldWhoseListIsGone(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        $this->createOsFamilyField($db, self::MISSING_LIST_ID);
+
+        $output = (new TestableMigrateCommand($db, ['--delete']))->runDatafields();
+
+        $this->assertStringContainsString(
+            "[-] Skipping migration of datafield '" . self::VAR_OS_FAMILY . "', its Data List with ID "
+            . self::MISSING_LIST_ID . ' no longer exists',
+            $output
+        );
+        $this->assertFalse($this->propertyExists($db, self::VAR_OS_FAMILY));
+        $this->assertTrue($this->datafieldExists($db, self::VAR_OS_FAMILY));
+        $this->assertTrue($this->propertyExists($db, self::VAR_ENV_CHOICES), 'Other datafields must still migrate');
+    }
+
+    public function testCleanupKeepsADataListFieldWhoseListIsGone(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        $this->createOsFamilyField($db, (int) DirectorDatalist::load(self::LIST_NAME, $db)->get('id'));
+        (new TestableMigrateCommand($db))->runDatafields();
+
+        // The list got deleted straight in the database, the datafield still points at it
+        $dba = $db->getDbAdapter();
+        $dba->update(
+            'director_datafield_setting',
+            ['setting_value' => self::MISSING_LIST_ID],
+            $dba->quoteInto('setting_name = ?', 'datalist_id') . $dba->quoteInto(
+                ' AND datafield_id = ?',
+                $dba->fetchOne(
+                    $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_OS_FAMILY)
+                )
+            )
+        );
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_OS_FAMILY . "', its Data List with ID " . self::MISSING_LIST_ID
+            . ' no longer exists',
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_OS_FAMILY));
+        $this->assertFalse(
+            $this->datafieldExists($db, self::VAR_ENV_CHOICES),
+            'Datafields that are fine must still go'
+        );
     }
 
     public function testCleanupKeepsDatafieldWhenTheItemTypeDiffers(): void
@@ -1486,8 +1722,8 @@ class MigrateCommandTest extends BaseTestCase
 
         $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
 
-        $this->assertStringContainsString('Total number of datafields deleted: 0', $output);
-        $this->assertStringContainsString('Total number of datafields kept: 0', $output);
+        $this->assertStringContainsString('Total number of migrated datafields deleted: 0', $output);
+        $this->assertStringContainsString('Total number of datafields kept because of a conflict: 0', $output);
         $this->assertTrue($this->datafieldExists($db, self::VAR_ENV));
     }
 
@@ -1503,8 +1739,8 @@ class MigrateCommandTest extends BaseTestCase
         (new TestableMigrateCommand($db))->runCleanupDatafields();
         $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
 
-        $this->assertStringContainsString('Total number of datafields deleted: 0', $output);
-        $this->assertStringContainsString('Total number of datafields kept: 0', $output);
+        $this->assertStringContainsString('Total number of migrated datafields deleted: 0', $output);
+        $this->assertStringContainsString('Total number of datafields kept because of a conflict: 0', $output);
     }
 
     public function testCleanupRollsBackWhenTheDeleteFailsHalfway(): void
@@ -1517,11 +1753,12 @@ class MigrateCommandTest extends BaseTestCase
         $this->migrateEarlier($db, true);
         $dba = $db->getDbAdapter();
 
-        // A table pointing at one datafield makes the final delete fail, after the bindings are gone
+        // A table pointing at one datafield makes the final delete fail, after the bindings are gone.
+        // MySQL quietly ignores a foreign key written next to the column, so it has its own line.
         $idType = $db->isPgsql() ? 'integer' : 'INT(10) UNSIGNED';
         $dba->query(
-            "CREATE TABLE director_cleanup_blocker (datafield_id $idType NOT NULL"
-            . ' REFERENCES director_datafield (id))'
+            "CREATE TABLE director_cleanup_blocker (datafield_id $idType NOT NULL,"
+            . ' FOREIGN KEY (datafield_id) REFERENCES director_datafield (id))'
         );
 
         try {
@@ -1535,8 +1772,8 @@ class MigrateCommandTest extends BaseTestCase
             try {
                 (new TestableMigrateCommand($db))->runCleanupDatafields();
                 $this->fail('Expected the delete to fail on the blocking row');
-            } catch (\Throwable $e) {
-                $this->assertInstanceOf(\Zend_Db_Exception::class, $e);
+            } catch (Zend_Db_Exception $e) {
+                // Expected, the blocking row stops the delete
             }
 
             $this->assertFalse($dba->getConnection()->inTransaction(), 'The transaction must be rolled back');
@@ -1551,6 +1788,531 @@ class MigrateCommandTest extends BaseTestCase
         }
     }
 
+    public function testCleanupLinksAValueOfADataListField(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->createAllFixtures($db);
+        $template = $this->createHostFieldBinding($db);
+        $dba = $db->getDbAdapter();
+        IcingaHostField::create([
+            'host_id'      => $template->get('id'),
+            'datafield_id' => $dba->fetchOne(
+                $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_ENV_CHOICES)
+            ),
+            'is_required'  => 'n',
+        ], $db)->store();
+        (new TestableMigrateCommand($db, ['--allow-lossy-filters']))->runDatafields();
+
+        // The Data List check reads the property uuid too, the value must still get the real one
+        $node = $this->createNode($db, true);
+        $node->set('vars.' . self::VAR_ENV_CHOICES, 'production');
+        $node->store();
+
+        (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $propertyUuid = DbUtil::binaryResult($dba->fetchOne(
+            $dba->select()->from('director_property', ['uuid'])->where('key_name = ?', self::VAR_ENV_CHOICES)
+        ));
+        $this->assertFalse($this->datafieldExists($db, self::VAR_ENV_CHOICES));
+        $this->assertSame(
+            bin2hex($propertyUuid),
+            bin2hex((string) $this->storedPropertyUuid($db, $node, self::VAR_ENV_CHOICES))
+        );
+    }
+
+    public function testCleanupLinksAValueSavedAfterTheMigrationSoDetachRemovesIt(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+        $node = $this->createNode($db, true);
+
+        // Same as "host set --vars.*", it stores the value without a property link
+        $node->set('vars.' . self::VAR_CHECK_INTERVAL, '120');
+        $node->store();
+        $this->assertNull(
+            $this->storedPropertyUuid($db, $node, self::VAR_CHECK_INTERVAL),
+            'a value saved through the CLI after the migration starts out unlinked'
+        );
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertFalse($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertStringContainsString(
+            "[i] Linking 1 stored value of '" . self::VAR_CHECK_INTERVAL . "' to its property",
+            $output
+        );
+        $quotedUuid = $this->quotedPropertyUuid($db, self::VAR_CHECK_INTERVAL);
+        $propertyUuid = DbUtil::binaryResult($db->getDbAdapter()->fetchOne(
+            $db->getDbAdapter()->select()->from('director_property', ['uuid'])
+                ->where('key_name = ?', self::VAR_CHECK_INTERVAL)
+        ));
+        $this->assertEquals(
+            $propertyUuid,
+            $this->storedPropertyUuid($db, $node, self::VAR_CHECK_INTERVAL),
+            'cleanup must link the value before it deletes the datafield'
+        );
+
+        // Detach the property from the template, the way the custom variables form does it
+        $template = IcingaHost::load(self::HOST_NAME, $db);
+        $dba = $db->getDbAdapter();
+        $dba->delete(
+            'icinga_host_property',
+            $dba->quoteInto('property_uuid = ?', $quotedUuid)
+            . $dba->quoteInto(
+                ' AND host_uuid = ?',
+                DbUtil::quoteBinaryCompat(DbUtil::binaryResult($template->get('uuid')), $dba)
+            )
+        );
+        PropertyDetachmentCleaner::removeStaleValues($template, [$quotedUuid], $db);
+
+        $this->assertFalse(
+            $this->storedValueExists($db, $node, self::VAR_CHECK_INTERVAL),
+            'detaching the property must remove the value once it was linked by the cleanup'
+        );
+    }
+
+    public function testCleanupKeepsDatafieldWhenAValueCanNotBeMatchedToItsProperty(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        // This host doesn't import the template, so nothing gives it the property
+        $node = $this->createNode($db, false);
+        $node->set('vars.' . self::VAR_CHECK_INTERVAL, '120');
+        $node->store();
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertStringContainsString(
+            "[-] Keeping datafield '" . self::VAR_CHECK_INTERVAL . "', the value on host '" . self::NODE_NAME
+            . "' isn't linked to its property",
+            $output
+        );
+        $this->assertNull($this->storedPropertyUuid($db, $node, self::VAR_CHECK_INTERVAL));
+    }
+
+    public function testCleanupDryRunDoesNotLinkValues(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+        $node = $this->createNode($db, true);
+        $node->set('vars.' . self::VAR_CHECK_INTERVAL, '120');
+        $node->store();
+
+        $output = (new TestableMigrateCommand($db, ['--dry-run']))->runCleanupDatafields();
+
+        $this->assertStringContainsString(
+            "[i] Would link 1 stored value of '" . self::VAR_CHECK_INTERVAL . "' to its property",
+            $output
+        );
+        $this->assertNull($this->storedPropertyUuid($db, $node, self::VAR_CHECK_INTERVAL));
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+    }
+
+    public function testCleanupKeepsDatafieldOfADictionaryMemberTemplate(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        $this->createDictionaryField($db, self::HOST_NAME);
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertStringContainsString(
+            "[-] Keeping datafield '" . self::VAR_CHECK_INTERVAL . "', Dictionary field '" . self::VAR_DICT
+            . "' still uses it through template '" . self::HOST_NAME . "'",
+            $output
+        );
+        $this->assertFalse(
+            $this->datafieldExists($db, self::VAR_HIDDEN),
+            'a datafield the template has no binding for is still deleted'
+        );
+    }
+
+    public function testCleanupKeepsDatafieldOfATemplateTheDictionaryMemberTemplateImports(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        IcingaHost::create([
+            'object_name' => self::MEMBER_NAME,
+            'object_type' => 'template',
+            'imports'     => [self::HOST_NAME],
+        ], $db)->store();
+        $this->createDictionaryField($db, self::MEMBER_NAME);
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertTrue(
+            $this->datafieldExists($db, self::VAR_CHECK_INTERVAL),
+            'the Dictionary editor also shows the datafields of templates its member template imports'
+        );
+        $this->assertStringContainsString(
+            "through template '" . self::MEMBER_NAME . "'",
+            $output
+        );
+    }
+
+    public function testCleanupKeepsCommandDatafieldWhileTheCommandIsInUse(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateWithCommandBinding($db);
+        $template = IcingaHost::load(self::HOST_NAME, $db);
+        $template->set('check_command', self::COMMAND_NAME);
+        $template->store();
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertTrue($this->datafieldExists($db, self::VAR_HTTP_VHOSTS));
+        $this->assertStringContainsString(
+            "[-] Keeping datafield '" . self::VAR_HTTP_VHOSTS . "', hosts or services using command '"
+            . self::COMMAND_NAME . "' still need it",
+            $output
+        );
+    }
+
+    public function testCleanupKeepsDatafieldOfACommandTemplateACheckCommandImports(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateWithCommandBinding($db, true);
+        $template = IcingaHost::load(self::HOST_NAME, $db);
+        $template->set('check_command', self::COMMAND_NAME);
+        $template->store();
+
+        $output = (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertTrue(
+            $this->datafieldExists($db, self::VAR_HTTP_VHOSTS),
+            'host forms also show the datafields of command templates the check command imports'
+        );
+        $this->assertStringContainsString(
+            "[-] Keeping datafield '" . self::VAR_HTTP_VHOSTS . "', hosts or services using command '"
+            . self::COMMAND_NAME . "' still need it",
+            $output
+        );
+    }
+
+    public function testCleanupDeletesCommandDatafieldWhenNothingUsesTheCommand(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateWithCommandBinding($db);
+
+        (new TestableMigrateCommand($db))->runCleanupDatafields();
+
+        $this->assertFalse($this->datafieldExists($db, self::VAR_HTTP_VHOSTS));
+    }
+
+    public function testCleanupKeepsDatafieldWhenItsPropertyIsDetachedDuringTheRun(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+        $node = $this->createNode($db, true);
+        $node->set('vars.' . self::VAR_CHECK_INTERVAL, '120');
+        $node->store();
+
+        $other = $this->openOtherConnection($db);
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->beforeLock = function () use ($other) {
+            $this->detachFromTemplate($other, self::VAR_CHECK_INTERVAL);
+        };
+
+        try {
+            $output = $cmd->runCleanupDatafields();
+        } finally {
+            $other->getDbAdapter()->closeConnection();
+        }
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_CHECK_INTERVAL . "', its host binding on '" . self::HOST_NAME
+            . "' was not carried over to the property",
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertNull(
+            $this->storedPropertyUuid($db, $node, self::VAR_CHECK_INTERVAL),
+            'a value must not get linked to a property its template just lost'
+        );
+        $this->assertFalse($this->datafieldExists($db, self::VAR_ENV), 'Datafields that are fine must still go');
+    }
+
+    public function testCleanupKeepsALegacyBindingAddedDuringTheRun(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+        $node = $this->createNode($db, false);
+        $dba = $db->getDbAdapter();
+        $datafieldId = (int) $dba->fetchOne(
+            $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_CHECK_INTERVAL)
+        );
+
+        $other = $this->openOtherConnection($db);
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->beforeLock = function () use ($other, $node, $datafieldId) {
+            $other->getDbAdapter()->insert('icinga_host_field', [
+                'host_id'      => $node->get('id'),
+                'datafield_id' => $datafieldId,
+                'is_required'  => 'n',
+            ]);
+        };
+
+        try {
+            $output = $cmd->runCleanupDatafields();
+        } finally {
+            $other->getDbAdapter()->closeConnection();
+        }
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_CHECK_INTERVAL . "', its host binding on '" . self::NODE_NAME
+            . "' was not carried over to the property",
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertSame(1, (int) $dba->fetchOne(
+            $dba->select()->from('icinga_host_field', ['cnt' => 'COUNT(*)'])
+                ->where('host_id = ?', $node->get('id'))
+                ->where('datafield_id = ?', $datafieldId)
+        ), 'the binding added during the run must survive');
+    }
+
+    public function testCleanupKeepsDatafieldWhenItsPropertyIsRetypedDuringTheRun(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        $other = $this->openOtherConnection($db);
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->beforeLock = function () use ($other) {
+            $otherDba = $other->getDbAdapter();
+            $otherDba->update(
+                'director_property',
+                ['value_type' => 'number'],
+                $otherDba->quoteInto('key_name = ?', self::VAR_ENV)
+            );
+        };
+
+        try {
+            $output = $cmd->runCleanupDatafields();
+        } finally {
+            $other->getDbAdapter()->closeConnection();
+        }
+
+        $this->assertStringContainsString(
+            "Keeping datafield '" . self::VAR_ENV . "', its property is a 'number'",
+            $output
+        );
+        $this->assertTrue($this->datafieldExists($db, self::VAR_ENV));
+    }
+
+    public function testCleanupMakesEditsToWhatItLockedWait(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+        $node = $this->createNode($db, false);
+        $dba = $db->getDbAdapter();
+        $datafieldId = (int) $dba->fetchOne(
+            $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_CHECK_INTERVAL)
+        );
+
+        $other = $this->openOtherConnection($db);
+        $otherDba = $other->getDbAdapter();
+        $this->setShortLockTimeout($other);
+        $edits = [
+            'detach' => function () use ($other) {
+                $this->detachFromTemplate($other, self::VAR_CHECK_INTERVAL);
+            },
+            'retype' => function () use ($otherDba) {
+                $otherDba->update(
+                    'director_property',
+                    ['value_type' => 'number'],
+                    $otherDba->quoteInto('key_name = ?', self::VAR_ENV)
+                );
+            },
+            'new binding' => function () use ($otherDba, $node, $datafieldId) {
+                $otherDba->insert('icinga_host_field', [
+                    'host_id'      => $node->get('id'),
+                    'datafield_id' => $datafieldId,
+                    'is_required'  => 'n',
+                ]);
+            },
+        ];
+
+        $blocked = [];
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->afterLock = function () use ($edits, &$blocked) {
+            foreach ($edits as $name => $edit) {
+                try {
+                    $edit();
+                    $blocked[$name] = false;
+                } catch (Zend_Db_Exception $e) {
+                    $blocked[$name] = true;
+                }
+            }
+        };
+
+        try {
+            $cmd->runCleanupDatafields();
+        } finally {
+            $otherDba->closeConnection();
+        }
+
+        $this->assertSame(
+            ['detach' => true, 'retype' => true, 'new binding' => true],
+            $blocked,
+            'edits to what the cleanup locked must wait until it is done'
+        );
+        $this->assertFalse($this->datafieldExists($db, self::VAR_CHECK_INTERVAL));
+        $this->assertSame(2, $this->hostPropertyCount($db), 'the blocked detach must not have gone through');
+    }
+
+    public function testCleanupStopsWithoutDeletingWhenItCanNotGetItsLocks(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        // Someone else is halfway through a detach and holds on to the binding
+        $other = $this->openOtherConnection($db);
+        $otherDba = $other->getDbAdapter();
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->beforeLock = function () use ($db, $other, $otherDba) {
+            $otherDba->beginTransaction();
+            $this->detachFromTemplate($other, self::VAR_CHECK_INTERVAL);
+            $this->setShortLockTimeout($db);
+        };
+
+        try {
+            $cmd->runCleanupDatafields();
+            $this->fail('Expected the cleanup to give up on the held lock');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('nothing was deleted. Run the cleanup again', $e->getMessage());
+        } finally {
+            if ($otherDba->getConnection()->inTransaction()) {
+                $otherDba->rollBack();
+            }
+
+            $other->getDbAdapter()->closeConnection();
+            $this->resetLockTimeout($db);
+        }
+
+        $this->assertFalse($db->getDbAdapter()->getConnection()->inTransaction());
+        foreach (self::MIGRATABLE as $varname) {
+            $this->assertTrue($this->datafieldExists($db, $varname), "Datafield '$varname' must survive");
+        }
+    }
+
+    /**
+     * @dataProvider provideDatabaseErrors
+     */
+    public function testCleanupOnlyAsksForARerunOnLockErrors(array $errorInfo, bool $isLockError): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $this->migrateEarlier($db, true);
+
+        // Same wrapping Zend uses for a failed statement
+        $driverError = new PDOException('SQLSTATE[' . $errorInfo[0] . ']: ' . $errorInfo[2]);
+        $driverError->errorInfo = $errorInfo;
+        $error = new Zend_Db_Statement_Exception($driverError->getMessage(), 0, $driverError);
+
+        $cmd = new TestableMigrateCommand($db);
+        $cmd->afterLock = function () use ($error) {
+            throw $error;
+        };
+
+        try {
+            $cmd->runCleanupDatafields();
+            $this->fail('Expected the cleanup to stop');
+        } catch (RuntimeException $e) {
+            $this->assertTrue($isLockError, 'only a lock error may ask for a rerun');
+            $this->assertSame($error, $e->getPrevious());
+        } catch (Zend_Db_Statement_Exception $e) {
+            $this->assertFalse($isLockError, 'a lock error must ask for a rerun');
+            $this->assertSame($error, $e);
+        }
+
+        $this->assertFalse($db->getDbAdapter()->getConnection()->inTransaction());
+        $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL), 'nothing may be deleted');
+    }
+
+    public function provideDatabaseErrors(): array
+    {
+        return [
+            'MySQL lock wait timeout'      => [['HY000', 1205, 'Lock wait timeout exceeded'], true],
+            'MySQL NOWAIT'                 => [['HY000', 3572, 'Lock could not be acquired, NOWAIT is set'], true],
+            'MySQL lock wait aborted'      => [['HY000', 1689, 'Wait on a lock was aborted'], true],
+            'MySQL deadlock'               => [['40001', 1213, 'Deadlock found when trying to get lock'], true],
+            'MySQL translated lock wait'   => [['HY000', 1205, 'Zeitüberschreitung beim Warten auf Sperre'], true],
+            'PostgreSQL lock timeout'      => [['55P03', 7, 'canceling statement due to lock timeout'], true],
+            'PostgreSQL deadlock'          => [['40P01', 7, 'deadlock detected'], true],
+            'PostgreSQL serialization'     => [['40001', 7, 'could not serialize access'], true],
+            'MySQL duplicate key'          => [['23000', 1062, 'Duplicate entry'], false],
+            'MySQL server gone away'       => [['HY000', 2006, 'MySQL server has gone away'], false],
+            'MySQL lock table full'        => [['HY000', 1206, 'Too many locks'], false],
+            'PostgreSQL unique violation'  => [['23505', 7, 'duplicate key value violates unique constraint'], false],
+            'Lock words in another error'  => [['42S02', 1146, "Table 'Lock wait timeout' doesn't exist"], false],
+        ];
+    }
+
     protected function tearDown(): void
     {
         if ($this->hasDb()) {
@@ -1562,7 +2324,11 @@ class MigrateCommandTest extends BaseTestCase
 
             // Delete the host before the properties/datafields below — icinga_host cascades
             // to icinga_host_field and icinga_host_property.
+            $dba->delete('icinga_host', ['object_name = ?' => self::NODE_NAME]);
+            $dba->delete('icinga_host', ['object_name = ?' => self::MEMBER_NAME]);
             $dba->delete('icinga_host', ['object_name = ?' => self::HOST_NAME]);
+            $dba->delete('icinga_command', ['object_name = ?' => self::COMMAND_NAME]);
+            $dba->delete('icinga_command', ['object_name = ?' => self::COMMAND_TEMPLATE_NAME]);
 
             $this->deleteTestProperties($db);
             $this->deleteTestDatafields($db);
@@ -1750,6 +2516,168 @@ class MigrateCommandTest extends BaseTestCase
         }
 
         (new TestableMigrateCommand($db, ['--allow-lossy-filters']))->runDatafields();
+    }
+
+    /**
+     * A host object, importing the binding template or not
+     */
+    private function createNode(Db $db, bool $importTemplate): IcingaHost
+    {
+        $node = IcingaHost::create([
+            'object_name' => self::NODE_NAME,
+            'object_type' => 'object',
+        ], $db);
+        if ($importTemplate) {
+            $node->setImports([self::HOST_NAME]);
+        }
+
+        $node->store();
+
+        return IcingaHost::load(self::NODE_NAME, $db);
+    }
+
+    /**
+     * A Dictionary datafield that builds its entries from the given host template
+     */
+    private function createDictionaryField(Db $db, string $templateName): void
+    {
+        $field = DirectorDatafield::create([
+            'varname'  => self::VAR_DICT,
+            'caption'  => 'HTTP vhosts',
+            'datatype' => 'Icinga\Module\Director\DataType\DataTypeDictionary',
+        ], $db);
+        $field->set('template_object_type', 'host');
+        $field->set('template_name', $templateName);
+        $field->store();
+    }
+
+    /**
+     * Migrate the fixtures with the http vhosts datafield also bound to a command
+     *
+     * With a template, the datafield sits on a command template the command imports.
+     */
+    private function migrateWithCommandBinding(Db $db, bool $onTemplate = false): void
+    {
+        $this->createAllFixtures($db);
+        $this->createHostFieldBinding($db);
+
+        $boundCommand = null;
+        if ($onTemplate) {
+            $boundCommand = IcingaCommand::create([
+                'object_name' => self::COMMAND_TEMPLATE_NAME,
+                'object_type' => 'template',
+                'command'     => '/usr/lib/nagios/plugins/check_http',
+            ], $db);
+            $boundCommand->store();
+        }
+
+        $command = IcingaCommand::create([
+            'object_name' => self::COMMAND_NAME,
+            'object_type' => 'object',
+            'command'     => '/usr/lib/nagios/plugins/check_http',
+        ], $db);
+        if ($onTemplate) {
+            $command->setImports([self::COMMAND_TEMPLATE_NAME]);
+        }
+
+        $command->store();
+
+        $dba = $db->getDbAdapter();
+        IcingaCommandField::create([
+            'command_id'   => ($boundCommand ?? $command)->get('id'),
+            'datafield_id' => $dba->fetchOne(
+                $dba->select()->from('director_datafield', ['id'])->where('varname = ?', self::VAR_HTTP_VHOSTS)
+            ),
+            'is_required'  => 'n',
+        ], $db)->store();
+
+        (new TestableMigrateCommand($db, ['--allow-lossy-filters']))->runDatafields();
+    }
+
+    /**
+     * The property uuid stored with a host's value, null when it isn't linked
+     */
+    private function storedPropertyUuid(Db $db, IcingaHost $host, string $varname): ?string
+    {
+        $dba = $db->getDbAdapter();
+        $uuid = $dba->fetchOne(
+            $dba->select()->from('icinga_host_var', ['property_uuid'])
+                ->where('host_id = ?', $host->get('id'))
+                ->where('varname = ?', $varname)
+        );
+
+        return $uuid === null ? null : DbUtil::binaryResult($uuid);
+    }
+
+    private function storedValueExists(Db $db, IcingaHost $host, string $varname): bool
+    {
+        $dba = $db->getDbAdapter();
+
+        return (int) $dba->fetchOne(
+            $dba->select()->from('icinga_host_var', ['cnt' => 'COUNT(*)'])
+                ->where('host_id = ?', $host->get('id'))
+                ->where('varname = ?', $varname)
+        ) > 0;
+    }
+
+    /**
+     * A second connection to the test database, for what someone else does meanwhile
+     */
+    private function openOtherConnection(Db $db): Db
+    {
+        return new Db($db->getConfig());
+    }
+
+    /**
+     * Take a property off the binding template, the way the custom variables form does it
+     */
+    private function detachFromTemplate(Db $db, string $varname): void
+    {
+        $dba = $db->getDbAdapter();
+        $template = IcingaHost::load(self::HOST_NAME, $db);
+        $dba->delete(
+            'icinga_host_property',
+            $dba->quoteInto('property_uuid = ?', $this->quotedPropertyUuid($db, $varname))
+            . $dba->quoteInto(
+                ' AND host_uuid = ?',
+                DbUtil::quoteBinaryCompat(DbUtil::binaryResult($template->get('uuid')), $dba)
+            )
+        );
+    }
+
+    /**
+     * Give up waiting on a lock after a second, instead of the long default
+     */
+    private function setShortLockTimeout(Db $db): void
+    {
+        $db->getDbAdapter()->query(
+            $db->isPgsql() ? "SET lock_timeout = '1s'" : 'SET SESSION innodb_lock_wait_timeout = 1'
+        );
+    }
+
+    private function resetLockTimeout(Db $db): void
+    {
+        $db->getDbAdapter()->query(
+            $db->isPgsql() ? 'SET lock_timeout = DEFAULT' : 'SET SESSION innodb_lock_wait_timeout = DEFAULT'
+        );
+    }
+
+    /**
+     * A Data List datafield, without a list ID unless one is given
+     */
+    private function createOsFamilyField(Db $db, ?int $datalistId = null): void
+    {
+        $settings = ['behavior' => 'strict', 'data_type' => 'string'];
+        if ($datalistId !== null) {
+            $settings['datalist_id'] = $datalistId;
+        }
+
+        DirectorDatafield::create([
+            'varname'  => self::VAR_OS_FAMILY,
+            'caption'  => 'OS family',
+            'datatype' => 'Icinga\Module\Director\DataType\DataTypeDatalist',
+            'settings' => $settings,
+        ], $db)->store();
     }
 
     private function datafieldExists(Db $db, string $varname): bool
