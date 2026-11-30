@@ -77,11 +77,11 @@ class MigrateCommand extends Command
     private array $propertyBindings = [];
 
     /**
-     * Objects whose datafields the old editors still read, looked up once per run
+     * Templates whose datafields the Dictionary editor still reads, looked up once per run
      *
      * @var ?array
      */
-    private ?array $objectsLegacyEditorsUse = null;
+    private ?array $dictionaryTemplates = null;
 
     /**
      * Ancestor ids already looked up in this run, by type and object id
@@ -254,8 +254,8 @@ class MigrateCommand extends Command
      *
      * A datafield is only deleted when a property with exactly the same name exists and matches
      * it in full, anything else is kept and listed with the reason. A datafield the Dictionary
-     * editor or a check command still needs is kept too. Datafields the migration skips, or that
-     * have no property yet, aren't touched and don't show up in the summary.
+     * editor still needs is kept too. Datafields the migration skips, or that have no property
+     * yet, aren't touched and don't show up in the summary.
      *
      * A value set after the migration doesn't know its property yet, so it gets connected to
      * it first. That only happens when the object, or one of its templates, has the property.
@@ -1185,7 +1185,7 @@ class MigrateCommand extends Command
                 continue;
             }
 
-            $reason = $this->findMismatch($row, $property) ?? $this->findLegacyEditorUse($row->id);
+            $reason = $this->findMismatch($row, $property) ?? $this->findDictionaryEditorUse($row->id);
             if ($reason !== null) {
                 $conflicts[$row->varname] = $reason;
 
@@ -1216,22 +1216,20 @@ class MigrateCommand extends Command
     }
 
     /**
-     * Check whether an old editor still reads the datafield
+     * Check whether the Dictionary editor still reads the datafield
      *
-     * The Dictionary editor builds its form from the member template's datafields, and host
-     * and service forms pull in the datafields of their check command. Both also follow the
-     * imports, and neither knows about properties. So deleting the datafield takes the input
-     * away.
+     * It builds its form from the datafields of the member template and what that imports,
+     * and doesn't know about properties. So deleting the datafield takes the input away.
      *
      * @param int $datafieldId
      *
      * @return ?string Why the datafield is still needed, or null when nothing needs it
      */
-    private function findLegacyEditorUse(int $datafieldId): ?string
+    private function findDictionaryEditorUse(int $datafieldId): ?string
     {
-        $usedObjects = $this->fetchObjectsLegacyEditorsUse();
+        $templates = $this->fetchDictionaryTemplates();
         foreach ($this->fetchLegacyBindings($datafieldId) as $binding) {
-            $reason = $usedObjects[$binding['type']][(int) $binding['id']] ?? null;
+            $reason = $templates[$binding['type']][(int) $binding['id']] ?? null;
             if ($reason !== null) {
                 return $reason;
             }
@@ -1241,17 +1239,16 @@ class MigrateCommand extends Command
     }
 
     /**
-     * Get the objects whose datafields the Dictionary editor or a check command still reads
+     * Get the templates whose datafields the Dictionary editor still reads
      *
-     * That's every Dictionary member template and every command in use as a check command,
-     * each together with what it imports.
+     * That's every Dictionary member template, together with what it imports.
      *
-     * @return array As ['type' => ['object id' => 'why it is still needed']]
+     * @return array As ['type' => ['template id' => 'why it is still needed']]
      */
-    private function fetchObjectsLegacyEditorsUse(): array
+    private function fetchDictionaryTemplates(): array
     {
-        if ($this->objectsLegacyEditorsUse !== null) {
-            return $this->objectsLegacyEditorsUse;
+        if ($this->dictionaryTemplates !== null) {
+            return $this->dictionaryTemplates;
         }
 
         $dbAdapter = $this->db()->getDbAdapter();
@@ -1292,24 +1289,7 @@ class MigrateCommand extends Command
             }
         }
 
-        foreach (['host', 'service'] as $type) {
-            $commandIds = $dbAdapter->fetchCol(
-                $dbAdapter->select()->distinct()->from("icinga_{$type}", ['check_command_id'])
-                    ->where('check_command_id IS NOT NULL')
-            );
-
-            foreach ($commandIds as $commandId) {
-                $ids = $this->listObjectAndAncestorIds('command', (int) $commandId);
-                $commandName = $dbAdapter->fetchOne(
-                    $dbAdapter->select()->from('icinga_command', ['object_name'])->where('id = ?', (int) $commandId)
-                );
-                foreach ($ids as $id) {
-                    $used['command'][$id] ??= "hosts or services using command '$commandName' still need it";
-                }
-            }
-        }
-
-        return $this->objectsLegacyEditorsUse = $used;
+        return $this->dictionaryTemplates = $used;
     }
 
     /**
