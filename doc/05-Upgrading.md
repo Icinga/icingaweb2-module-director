@@ -48,6 +48,9 @@ pending database migrations to an imported old database snapshot.
 
 PHP 8.2 is now required.
 
+Director 1.12 requires Icinga Web 2.14 or later. Upgrade Icinga Web first if you run an
+older release.
+
 A MySQL (>=8) or MariaDB (>=10.2.2) database is now required. Upgrade your
 database server first if you're on an older version, otherwise the schema
 migrations below will fail.
