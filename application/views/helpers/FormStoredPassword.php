@@ -27,18 +27,24 @@ class Zend_View_Helper_FormStoredPassword extends Zend_View_Helper_FormElement
         $sentValue = $this->stripAttribute($attribs, 'sentValue');
 
         $res = new HtmlDocument();
+        $disabled = (bool) $info['disable'];
         $el = Html::tag('input', [
-            'type' => 'password',
-            'name' => "{$name}[_value]",
-            'id'   => $id,
-            'autocomplete' => 'new-password'
+            'type'         => 'password',
+            'name'         => "{$name}[_value]",
+            'id'           => $id,
+            'autocomplete' => 'new-password',
+            'hidden'       => ! empty($attribs['hidden']),
+            'disabled'     => $disabled,
         ]);
         $res->add($el);
 
+        // A browser leaves a disabled input out of the submission. The marker has to be disabled
+        // too. Otherwise the form takes the marker alone for a value.
         $res->add(Html::tag('input', [
-            'type'  => 'hidden',
-            'name'  => "{$name}[_sent]",
-            'value' => 'y'
+            'type'     => 'hidden',
+            'name'     => "{$name}[_sent]",
+            'value'    => 'y',
+            'disabled' => $disabled,
         ]));
 
         if ($sentValue !== null && \strlen($sentValue)) {
