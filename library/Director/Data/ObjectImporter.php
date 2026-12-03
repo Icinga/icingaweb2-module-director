@@ -125,7 +125,7 @@ class ObjectImporter
                     unset($settings->rule);
                 }
 
-                $settings->apply_changes = DbDataFormatter::normalizeBoolean($settings->apply_changes ?? null);
+                $settings->apply_changes = DbDataFormatter::normalizeBoolean($settings->apply_changes ?? null) ?? 'n';
             }
         }
 

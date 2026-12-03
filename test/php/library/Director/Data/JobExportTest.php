@@ -40,6 +40,26 @@ class JobExportTest extends BaseTestCase
         $this->assertSame('y', $job->getSetting('apply_changes'));
     }
 
+    public function testSyncJobDefaultsToPreviewWhenApplyChangesIsMissing(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $definition = (object) [
+            'job_name'     => self::JOB_NAME,
+            'job_class'    => SyncJob::class,
+            'disabled'     => 'y',
+            'run_interval' => 900,
+            'settings'     => (object) ['rule_id' => '__ALL__'],
+        ];
+        (new ObjectImporter($db))->import(DirectorJob::class, $definition)->store();
+
+        $job = DirectorJob::load(self::JOB_NAME, $db);
+        $this->assertSame('n', $job->getSetting('apply_changes'));
+    }
+
     public function tearDown(): void
     {
         if ($this->hasDb()) {
