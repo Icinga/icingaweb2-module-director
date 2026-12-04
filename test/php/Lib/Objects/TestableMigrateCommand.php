@@ -18,6 +18,12 @@ use Icinga\Module\Director\Db;
  */
 class TestableMigrateCommand extends MigrateCommand
 {
+    /** @var ?callable Runs inside the cleanup transaction, right before the rows get locked */
+    public $beforeLock;
+
+    /** @var ?callable Runs inside the cleanup transaction, right after the rows got locked */
+    public $afterLock;
+
     public function __construct(Db $db, array $argv = [])
     {
         $this->db = $db;
@@ -33,5 +39,32 @@ class TestableMigrateCommand extends MigrateCommand
         $this->datafieldsAction();
 
         return (string) ob_get_clean();
+    }
+
+    public function runCleanupDatafields(): string
+    {
+        ob_start();
+
+        // Close the buffer even when the action throws, so a failing run does not leak it
+        try {
+            $this->cleanupDatafieldsAction();
+
+            return (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    protected function lockCleanupRows(array $datafieldIds, array $propertyUuids): void
+    {
+        if ($this->beforeLock !== null) {
+            ($this->beforeLock)();
+        }
+
+        parent::lockCleanupRows($datafieldIds, $propertyUuids);
+
+        if ($this->afterLock !== null) {
+            ($this->afterLock)();
+        }
     }
 }
