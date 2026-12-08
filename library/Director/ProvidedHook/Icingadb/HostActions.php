@@ -47,9 +47,6 @@ class HostActions extends HostActionsHook
         }
 
         $allowEdit = false;
-        if (Util::hasPermission(Permission::HOSTS) && IcingaHost::exists($hostname, $db)) {
-            $allowEdit = true;
-        }
         if (
             Util::hasPermission(Permission::HOSTS)
             && Util::hasPermission(Permission::ICINGADB_HOSTS)
