@@ -433,9 +433,13 @@ class IcingaHostTest extends BaseTestCase
             $b->store();
         } catch (\RuntimeException $e) {
             $msg = $e->getMessage();
+            // MySQL 8.0.19+ prefixes the key with the table name, MariaDB does not
             $matchMysql = strpos(
                 $msg,
                 "Duplicate entry 'a' for key 'api_key'"
+            ) !== false || strpos(
+                $msg,
+                "Duplicate entry 'a' for key 'icinga_host.api_key'"
             ) !== false;
 
             $matchPostgres = strpos(
