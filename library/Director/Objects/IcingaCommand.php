@@ -5,15 +5,24 @@
 
 namespace Icinga\Module\Director\Objects;
 
+use Icinga\Module\Director\Db;
 use Icinga\Module\Director\DirectorObject\Automation\ExportInterface;
+use Icinga\Module\Director\Exception\NestingError;
 use Icinga\Module\Director\IcingaConfig\IcingaConfigHelper as c;
 use Icinga\Module\Director\IcingaConfig\IcingaLegacyConfigHelper as c1;
 use Icinga\Module\Director\Objects\Extension\Arguments;
+use PDO;
 use Zend_Db_Select as DbSelect;
 
 class IcingaCommand extends IcingaObject implements ObjectWithArguments, ExportInterface
 {
     use Arguments;
+
+    /** @var array<string, string> Command types that do not render as CheckCommand, with the kind they render as */
+    protected const NON_CHECK_COMMAND_TYPES = [
+        'PluginNotification' => 'notification command',
+        'PluginEvent'        => 'event command',
+    ];
 
     protected $table = 'icinga_command';
 
@@ -212,6 +221,149 @@ class IcingaCommand extends IcingaObject implements ObjectWithArguments, ExportI
     public function definesCustomProperties(): bool
     {
         return $this->supportsCustomProperties();
+    }
+
+    /**
+     * Get the kind of command that keeps hosts and services from using this one as check command
+     *
+     * A command is a check command unless it is a template or renders as NotificationCommand or EventCommand. The
+     * command type is resolved through the command imports, like in the rendered config. A command whose imports form a
+     * loop has no resolved type and counts as a check command. Rendering it reports the loop.
+     *
+     * @return ?string "command template", "notification command" or "event command", null for a check command
+     */
+    public function getNonCheckCommandKind(): ?string
+    {
+        if ($this->isTemplate()) {
+            return 'command template';
+        }
+
+        try {
+            $type = $this->getSingleResolvedProperty('methods_execute');
+        } catch (NestingError) {
+            return null;
+        }
+
+        return $type === null ? null : static::NON_CHECK_COMMAND_TYPES[$type] ?? null;
+    }
+
+    /**
+     * Fetch the names of the commands that hosts and services can use as check command
+     *
+     * Runs one query for the commands, and one for their imports when a command takes its command type from an import.
+     *
+     * @param Db $db
+     *
+     * @return string[] Ordered by name
+     */
+    public static function fetchCheckCommandNames(Db $db): array
+    {
+        $dba = $db->getDbAdapter();
+        $query = $dba->select()
+            ->from('icinga_command', ['id', 'object_name', 'object_type', 'methods_execute'])
+            ->order('object_name');
+
+        $rows = $dba->fetchAll($query, [], PDO::FETCH_ASSOC);
+        $types = [];
+        foreach ($rows as $row) {
+            $types[(int) $row['id']] = $row['methods_execute'];
+        }
+
+        $imports = null;
+        $names = [];
+        foreach ($rows as $row) {
+            if ($row['object_type'] === 'template') {
+                continue;
+            }
+
+            $type = $row['methods_execute'];
+            if ($type === null) {
+                // Without an own command type, the command imports decide. Templates are common, so many
+                // commands may need this.
+                $imports ??= static::fetchCommandImportIds($db);
+                $type = static::resolveInheritedCommandType((int) $row['id'], $types, $imports);
+            }
+
+            if ($type === null || ! isset(static::NON_CHECK_COMMAND_TYPES[$type])) {
+                $names[] = $row['object_name'];
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Fetch the IDs of the commands that each command imports
+     *
+     * @param Db $db
+     *
+     * @return array<int, list<int>> Import IDs by command ID, the import that wins first
+     */
+    protected static function fetchCommandImportIds(Db $db): array
+    {
+        $dba = $db->getDbAdapter();
+        $imports = [];
+        $query = $dba->select()
+            ->from('icinga_command_inheritance', ['command_id', 'parent_command_id'])
+            ->order('command_id')
+            ->order('weight');
+        foreach ($dba->fetchAll($query, [], PDO::FETCH_ASSOC) as $row) {
+            $imports[(int) $row['command_id']][] = (int) $row['parent_command_id'];
+        }
+
+        // The last import wins, like in the rendered config.
+        return array_map(array_reverse(...), $imports);
+    }
+
+    /**
+     * Resolve the command type of a command that has none of its own
+     *
+     * Follows the imports like {@see IcingaObject::getSingleResolvedProperty()}. It visits the winning import first
+     * and the imports of each import right after it. A command whose imports form a loop has no resolved type.
+     *
+     * @param int $id The command
+     * @param array<int, ?string> $types The own command type of every command by ID
+     * @param array<int, list<int>> $imports Import IDs by command ID, the import that wins first
+     *
+     * @return ?string The command type, null for none
+     */
+    protected static function resolveInheritedCommandType(int $id, array $types, array $imports): ?string
+    {
+        $ancestors = [];
+        $path = [];
+        $collect = static function (int $commandId) use (&$collect, &$ancestors, &$path, $imports): bool {
+            if (isset($path[$commandId])) {
+                return false;
+            }
+
+            if (isset($ancestors[$commandId])) {
+                return true;
+            }
+
+            $ancestors[$commandId] = true;
+            $path[$commandId] = true;
+            foreach ($imports[$commandId] ?? [] as $importId) {
+                if (! $collect($importId)) {
+                    return false;
+                }
+            }
+
+            unset($path[$commandId]);
+
+            return true;
+        };
+
+        if (! $collect($id)) {
+            return null;
+        }
+
+        foreach (array_keys($ancestors) as $ancestorId) {
+            if (($types[$ancestorId] ?? null) !== null) {
+                return $types[$ancestorId];
+            }
+        }
+
+        return null;
     }
 
     /**

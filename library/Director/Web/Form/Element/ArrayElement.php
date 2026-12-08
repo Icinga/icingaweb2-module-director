@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Director\Web\Form\Element;
 
+use ipl\Html\HtmlElement;
 use ipl\Web\FormElement\TermInput;
 use ipl\Web\FormElement\TermInput\RegisteredTerm;
 
@@ -58,6 +59,18 @@ class ArrayElement extends TermInput
             ->registerAttributeCallback('data-auto-submit', function () {
                 return $this->shouldAutoSubmit;
             });
+
+        // Without JavaScript, the shown terms are unnamed and the hidden value input stays disabled.
+        // A plain submission would then post no terms and clear the list. A browser parses the
+        // content of noscript as fields only while scripting is off, so this input posts the shown
+        // terms only then. The script posts them itself.
+        $shownTerms = $this->createElement('hidden', 'terms');
+        $shownTerms->getAttributes()->registerAttributeCallback(
+            'value',
+            fn(): string => implode(',', array_map(rawurlencode(...), $this->getValue())),
+        );
+        $this->registerElement($shownTerms);
+        $this->addHtml(new HtmlElement('noscript', null, $shownTerms));
     }
 
     /**
@@ -88,8 +101,44 @@ class ArrayElement extends TermInput
         return $terms;
     }
 
+    public function parseValue(string $value): array
+    {
+        // IPL drops a final literal "0" as empty. A suffix keeps the last term until decoding
+        // finishes.
+        $terms = parent::parseValue($value . ' ');
+        $lastTerm = substr(array_pop($terms) ?? '', 0, -1);
+        if ($lastTerm !== '') {
+            $terms[] = $lastTerm;
+        }
+
+        return $terms;
+    }
+
+    /**
+     * Set the terms from a list of values or from the submitted fields of the input
+     *
+     * A submission without JavaScript keeps the shown terms of the `terms` field and adds those typed into the
+     * `value` field, as the user cannot remove a shown term there.
+     *
+     * @param mixed $value A list of values, or the submitted fields
+     *
+     * @return $this
+     */
     public function setValue($value)
     {
+        if (is_array($value) && isset($value['terms'])) {
+            parent::setValue($value);
+
+            $terms = [];
+            foreach ([$value['terms'], $value['value'] ?? ''] as $separatedTerms) {
+                foreach ($this->parseValue((string) $separatedTerms) as $term) {
+                    $terms[] = $this->newTermWithSuggestedLabel($term);
+                }
+            }
+
+            return $this->setTerms(...$terms);
+        }
+
         // already a plain list, don't glue it back into one string and
         // re-split it, that breaks any value with a comma in it
         if (is_array($value) && ! isset($value['value'])) {

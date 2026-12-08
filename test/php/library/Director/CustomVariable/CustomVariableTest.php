@@ -355,6 +355,16 @@ class CustomVariableTest extends TestCase
         $this->assertTrue($a->equals($b));
     }
 
+    public function testWholeFloatsAndIntegersCompareEqualInArraysAndKeepTheirTypesInJson(): void
+    {
+        $integer = CustomVariable::create('thresholds', [20]);
+        $float = CustomVariable::create('thresholds', [20.0]);
+
+        $this->assertTrue($integer->equals($float));
+        $this->assertSame('[20]', $integer->getDbValue());
+        $this->assertSame('[20.0]', $float->getDbValue());
+    }
+
     public function testSettingTheSameUuidAgainKeepsTheVarUnmodified(): void
     {
         $uuid = Uuid::uuid4();

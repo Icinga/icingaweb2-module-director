@@ -17,8 +17,7 @@ Make sure you use `director` as the module name. The following requirements must
     * Some features require newer Icinga 2 releases
         * Flapping requires 2.8 for the thresholds to work - and at least 2.7 on all
           nodes
-* [Icinga Web](https://github.com/Icinga/icingaweb2) (≥2.8.0). All versions since 2.2 should also work fine, but
-  might show smaller UI bugs and are not actively tested
+* [Icinga Web](https://github.com/Icinga/icingaweb2) (≥2.14.0)
 * The following Icinga PHP libraries must be installed:
     * [icinga-php-library](https://github.com/Icinga/icinga-php-library) (≥1.0.0)
     * [icinga-php-thirdparty](https://github.com/Icinga/icinga-php-thirdparty) (≥1.0.0)

@@ -134,6 +134,13 @@ class DbObjectStore
     public function store(DbObject $object)
     {
         if ($this->branch && $this->branch->isBranch()) {
+            if ($object instanceof IcingaObject && ! $object->shouldBeRemoved()) {
+                // A branch store skips beforeStore(), but a sync preview must fail like the run. The import
+                // validation of beforeStore() stays out, as it would refuse templates that exist only in the
+                // branch.
+                $object->assertCheckCommandForBranchStore();
+            }
+
             $activity = BranchActivity::forDbObject($object, $this->branch);
             $this->connection->runFailSafeTransaction(function () use ($activity) {
                 $activity->store($this->connection);
