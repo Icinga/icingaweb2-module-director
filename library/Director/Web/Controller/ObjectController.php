@@ -1023,19 +1023,9 @@ abstract class ObjectController extends ActionController
         }
 
         $type = $object->getShortTableName();
-        $parents = $object->listAncestorIds();
-
-        $uuids = [];
         $db = $this->db();
-        foreach ($parents as $parent) {
-            $uuids[] = DbUtil::quoteBinaryCompat(
-                IcingaObject::loadByType($type, $parent, $db)->get('uuid'),
-                $db->getDbAdapter()
-            );
-        }
-
         $objectUuid = $object->get('uuid');
-        $uuids[] = DbUtil::quoteBinaryCompat($objectUuid, $db->getDbAdapter());
+        $uuids = $this->listQuotedUuidsWithAncestors($object, $db);
 
         // a property can be attached more than once, once per ancestor plus maybe the
         // object itself, so its own row and its attachment rows are fetched separately
@@ -1064,6 +1054,28 @@ abstract class ObjectController extends ActionController
             }
 
             $result[$row['key_name']] = $row;
+        }
+
+        // The migration moves the check command's Data Fields to the command, so overrides
+        // must offer its properties too. They stay optional and can't be detached here.
+        if ($isOverrideVars && $type === 'service') {
+            $command = $object->getResolvedRelated('check_command');
+            if ($command !== null) {
+                $commandUuids = $this->listQuotedUuidsWithAncestors($command, $db);
+                foreach ($this->fetchReachableProperties('command', $commandUuids, $db) as $row) {
+                    if (isset($result[$row['key_name']])) {
+                        continue;
+                    }
+
+                    $row['allow_removal'] = false;
+                    $row['required'] = false;
+                    if (isset($vars[$row['key_name']])) {
+                        $row['value'] = $vars[$row['key_name']];
+                    }
+
+                    $result[$row['key_name']] = $row;
+                }
+            }
         }
 
         if (! empty($addedVarUuids)) {
@@ -1118,6 +1130,29 @@ abstract class ObjectController extends ActionController
         }
 
         return $result;
+    }
+
+    /**
+     * Get the quoted uuids of the given object and all its ancestors
+     *
+     * @param IcingaObject $object
+     * @param DbConnection $db
+     *
+     * @return array<int, mixed> Ancestors first, the object itself last, quoted for use in a query
+     */
+    private function listQuotedUuidsWithAncestors(IcingaObject $object, DbConnection $db): array
+    {
+        $uuids = [];
+        foreach ($object->listAncestorIds() as $parentId) {
+            $uuids[] = DbUtil::quoteBinaryCompat(
+                $object::loadWithAutoIncId($parentId, $db)->get('uuid'),
+                $db->getDbAdapter(),
+            );
+        }
+
+        $uuids[] = DbUtil::quoteBinaryCompat($object->get('uuid'), $db->getDbAdapter());
+
+        return $uuids;
     }
 
     /**
