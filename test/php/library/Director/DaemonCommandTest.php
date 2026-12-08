@@ -207,7 +207,7 @@ class DaemonCommandTest extends BaseTestCase
     {
         $this->connection->expects($this->never())->method('getDeploymentEndpoint');
 
-        $command = $this->getMockBuilder(DaemonCommand::class)->disableOriginalConstructor()->getMock();
+        $command = $this->createStub(DaemonCommand::class);
         self::callMethod($command, 'runKickstart', [$this->connection]);
 
         self::assertNull((new Settings($this->connection))->get('initial_deployment_pending'));
@@ -265,7 +265,7 @@ class DaemonCommandTest extends BaseTestCase
             'dump_succeeded' => 'y',
         ], $this->connection)->store();
 
-        $endpoint = $this->createMock(IcingaEndpoint::class);
+        $endpoint = $this->createStub(IcingaEndpoint::class);
         $api = $this->createMock(CoreApi::class);
         $endpoint->method('api')->willReturn($api);
         $this->connection->expects($this->once())->method('getDeploymentEndpoint')->willReturn($endpoint);
@@ -277,7 +277,7 @@ class DaemonCommandTest extends BaseTestCase
             ], $this->connection)
         );
 
-        $command = $this->getMockBuilder(DaemonCommand::class)->disableOriginalConstructor()->getMock();
+        $command = $this->createStub(DaemonCommand::class);
         self::callMethod($command, 'deployConfig', [$this->connection]);
 
         self::assertNull((new Settings($this->connection))->get('initial_deployment_pending'));
@@ -298,14 +298,14 @@ class DaemonCommandTest extends BaseTestCase
             'dump_succeeded' => 'y',
         ], $this->connection)->store();
 
-        $endpoint = $this->createMock(IcingaEndpoint::class);
+        $endpoint = $this->createStub(IcingaEndpoint::class);
         $api = $this->createMock(CoreApi::class);
         $endpoint->method('api')->willReturn($api);
         $this->connection->method('getDeploymentEndpoint')->willReturn($endpoint);
         $api->method('getActiveStageName')->willReturn(null);
         $api->expects($this->never())->method('dumpConfig');
 
-        $command = $this->getMockBuilder(DaemonCommand::class)->disableOriginalConstructor()->getMock();
+        $command = $this->createStub(DaemonCommand::class);
         self::callMethod($command, 'deployConfig', [$this->connection]);
 
         self::assertNull((new Settings($this->connection))->get('initial_deployment_pending'));
@@ -317,7 +317,7 @@ class DaemonCommandTest extends BaseTestCase
     public function testFailedDeploymentRemainsPendingForTheNextStart(): void
     {
         $this->connection->settings()->set('initial_deployment_pending', 'y');
-        $endpoint = $this->createMock(IcingaEndpoint::class);
+        $endpoint = $this->createStub(IcingaEndpoint::class);
         $api = $this->createMock(CoreApi::class);
         $endpoint->method('api')->willReturn($api);
         $this->connection->expects($this->once())->method('getDeploymentEndpoint')->willReturn($endpoint);
@@ -325,7 +325,7 @@ class DaemonCommandTest extends BaseTestCase
         $failure = new RuntimeException('Deployment connection failed');
         $api->expects($this->once())->method('dumpConfig')->willThrowException($failure);
 
-        $command = $this->getMockBuilder(DaemonCommand::class)->disableOriginalConstructor()->getMock();
+        $command = $this->createStub(DaemonCommand::class);
 
         try {
             self::callMethod($command, 'deployConfig', [$this->connection]);
@@ -370,7 +370,7 @@ class DaemonCommandTest extends BaseTestCase
     {
         $this->connection->settings()->set('initial_deployment_pending', 'y');
         $config = IcingaConfig::generate($this->connection);
-        $endpoint = $this->createMock(IcingaEndpoint::class);
+        $endpoint = $this->createStub(IcingaEndpoint::class);
         $api = $this->createMock(CoreApi::class);
         $endpoint->method('api')->willReturn($api);
         $this->connection->expects($this->once())->method('getDeploymentEndpoint')->willReturn($endpoint);
@@ -435,7 +435,7 @@ class DaemonCommandTest extends BaseTestCase
                 'dump_succeeded' => 'y',
             ], $this->connection)
         );
-        $endpoint = $this->createMock(IcingaEndpoint::class);
+        $endpoint = $this->createStub(IcingaEndpoint::class);
         $endpoint->method('api')->willReturn($api);
         $this->connection->expects($this->once())->method('getDeploymentEndpoint')->willReturn($endpoint);
 
