@@ -1014,7 +1014,6 @@ class CustomVariableValueApplierTest extends BaseTestCase
 
         // don't leak the fake user into other tests
         $user = new ReflectionProperty(Auth::class, 'user');
-        $user->setAccessible(true);
         $user->setValue(Auth::getInstance(), null);
 
         parent::tearDown();

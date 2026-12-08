@@ -23,6 +23,7 @@ use Icinga\Web\Request;
 use Icinga\Web\Response;
 use Icinga\Web\UrlParams;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
@@ -717,9 +718,7 @@ class IcingaObjectHandlerTest extends BaseTestCase
         ];
     }
 
-    /**
-     * @dataProvider cycleScenarioProvider
-     */
+    #[DataProvider('cycleScenarioProvider')]
     public function testIndirectImportCycleIsRejectedBeforeBeingPersisted(string $type, string $method): void
     {
         if ($this->skipForMissingDb()) {

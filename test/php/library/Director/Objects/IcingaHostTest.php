@@ -19,6 +19,7 @@ use Icinga\Module\Director\Objects\IcingaZone;
 use Icinga\Module\Director\Repository\IcingaTemplateRepository;
 use Icinga\Module\Director\Test\BaseTestCase;
 use Ramsey\Uuid\Uuid;
+use RuntimeException;
 
 class IcingaHostTest extends BaseTestCase
 {
@@ -436,26 +437,13 @@ class IcingaHostTest extends BaseTestCase
         ), $db);
 
         $a->store();
-        try {
-            $b->store();
-        } catch (\RuntimeException $e) {
-            $msg = $e->getMessage();
-            $matchMysql = strpos(
-                $msg,
-                "Duplicate entry 'a' for key 'api_key'"
-            ) !== false;
 
-            $matchPostgres = strpos(
-                $msg,
-                'Unique violation'
-            ) !== false;
-
-            $this->assertTrue(
-                $matchMysql || $matchPostgres,
-                'Exception message does not tell about unique constraint violation'
-            );
-            $a->delete();
-        }
+        $this->expectException(RuntimeException::class);
+        // MySQL 8.0.19+ prefixes the key with the table name, MariaDB does not
+        $this->expectExceptionMessageMatches(
+            "/Duplicate entry 'a' for key '(icinga_host\.)?api_key'|Unique violation/"
+        );
+        $b->store();
     }
 
     public function testWhetherHostCanBeLoadedWithValidApiKey()
