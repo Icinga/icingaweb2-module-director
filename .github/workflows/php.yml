@@ -90,7 +90,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           php-extensions: mysql, pgsql
-          php-tools: phpunit:9.5
+          php-tools: phpunit:latest
           dependencies: |
             {
               "./vendor/icinga-php/legacy": "https://github.com/Icinga/icinga-php-legacy.git#snapshot"
@@ -106,7 +106,7 @@ jobs:
           DIRECTOR_TESTDB_PORT: ${{ job.services.mysql.ports['3306'] }}
           DIRECTOR_TESTDB_USER: director_test
           DIRECTOR_TESTDB_PASSWORD: director_test
-        run: phpunit --verbose --bootstrap "$PHPUNIT_BOOTSTRAP"
+        run: phpunit --bootstrap "$PHPUNIT_BOOTSTRAP"
 
       - name: PHPUnit with PostgreSQL
         if: ${{ ! cancelled() }}
@@ -118,4 +118,4 @@ jobs:
           DIRECTOR_TESTDB_PORT: ${{ job.services.pgsql.ports['5432'] }}
           DIRECTOR_TESTDB_USER: director_test
           DIRECTOR_TESTDB_PASSWORD: director_test
-        run: phpunit --verbose --bootstrap "$PHPUNIT_BOOTSTRAP"
+        run: phpunit --bootstrap "$PHPUNIT_BOOTSTRAP"

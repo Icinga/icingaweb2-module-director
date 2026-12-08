@@ -33,7 +33,7 @@ have installed your Director.
 * Icinga Web 2 configured
 * Director module installed
 * A dedicated DB resource
-* PHPUnit installed
+* PHPUnit 11 or newer installed
 
 ### Configuration
 
@@ -69,8 +69,8 @@ Replace `/path/to/icingaweb` with the path to your Icinga Web source tree.
 The bootstrap is required to load Icinga Web and register the module's test
 namespace.
 
-Try parameters like `--testdox` or `--verbose` or check the PHPUnit documentation
-to get an output that fits your needs. Depending on your parameters the output
+Try parameters like `--testdox` or check the PHPUnit documentation to get an
+output that fits your needs. Depending on your parameters the output
 might look like this...
 
 ```
