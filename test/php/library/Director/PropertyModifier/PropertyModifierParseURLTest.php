@@ -8,6 +8,7 @@ namespace Tests\Icinga\Module\Director\PropertyModifier;
 use Icinga\Exception\InvalidPropertyException;
 use Icinga\Module\Director\PropertyModifier\PropertyModifierParseURL;
 use Icinga\Module\Director\Test\BaseTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class PropertyModifierParseURLTest extends BaseTestCase
 {
@@ -104,9 +105,7 @@ class PropertyModifierParseURLTest extends BaseTestCase
     }
 
 
-    /**
-     * @dataProvider dataURLcomponentProvider
-     */
+    #[DataProvider('dataURLcomponentProvider')]
     public function testSuccessfullyParse($component, $result)
     {
         $modifier = new PropertyModifierParseURL();
@@ -117,7 +116,7 @@ class PropertyModifierParseURLTest extends BaseTestCase
 
         $this->assertEquals($result, $modifier->transform(self::$validurl));
     }
-    public function dataURLcomponentProvider()
+    public static function dataURLcomponentProvider()
     {
         return [
             'scheme' => [

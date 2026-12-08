@@ -20,6 +20,7 @@ use Icinga\Module\Director\Objects\IcingaZone;
 use Icinga\Module\Director\RestApi\CustomVarApplyRequest;
 use Icinga\Module\Director\RestApi\CustomVariableValueApplier;
 use Icinga\Module\Director\Test\BaseTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 class PropertyDetachmentCleanerTest extends BaseTestCase
@@ -625,9 +626,8 @@ class PropertyDetachmentCleanerTest extends BaseTestCase
 
     /**
      * @param class-string<IcingaObject> $class
-     *
-     * @dataProvider typesWithImportsButWithoutCustomVars
      */
+    #[DataProvider('typesWithImportsButWithoutCustomVars')]
     public function testRemovingAnImportFromATypeWithoutCustomVarsHasNothingToPreviewOrClean(string $class): void
     {
         if ($this->skipForMissingDb()) {

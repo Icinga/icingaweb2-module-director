@@ -13,6 +13,7 @@ use Icinga\Module\Director\Objects\DirectorDatalist;
 use Icinga\Module\Director\Objects\DirectorProperty;
 use Icinga\Module\Director\Test\BaseTestCase;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -225,9 +226,7 @@ class DirectorPropertyTest extends BaseTestCase
         $this->assertEquals('0', $grandchildren[0]->get('key_name'));
     }
 
-    /**
-     * @dataProvider provideNonNestableTypes
-     */
+    #[DataProvider('provideNonNestableTypes')]
     public function testContainerTypesAreRejectedByTheModelWhenNested(string $valueType): void
     {
         if ($this->skipForMissingDb()) {
@@ -254,7 +253,7 @@ class DirectorPropertyTest extends BaseTestCase
         $child->store();
     }
 
-    public function provideNonNestableTypes(): array
+    public static function provideNonNestableTypes(): array
     {
         return [
             'dynamic-dictionary' => ['dynamic-dictionary'],
@@ -310,9 +309,7 @@ class DirectorPropertyTest extends BaseTestCase
         }
     }
 
-    /**
-     * @dataProvider provideDynamicArrayNestableParentTypes
-     */
+    #[DataProvider('provideDynamicArrayNestableParentTypes')]
     public function testDynamicArrayIsAllowedAsAFieldOfOtherContainerTypes(string $parentValueType): void
     {
         if ($this->skipForMissingDb()) {
@@ -341,7 +338,7 @@ class DirectorPropertyTest extends BaseTestCase
         $this->assertEquals('dynamic-array', $items[0]->get('value_type'));
     }
 
-    public function provideDynamicArrayNestableParentTypes(): array
+    public static function provideDynamicArrayNestableParentTypes(): array
     {
         return [
             'fixed-array'        => ['fixed-array'],
@@ -450,9 +447,7 @@ class DirectorPropertyTest extends BaseTestCase
         $child->store();
     }
 
-    /**
-     * @dataProvider provideDatalistTypes
-     */
+    #[DataProvider('provideDatalistTypes')]
     public function testSensitiveCannotBeNestedInsideADatalist(string $datalistType): void
     {
         if ($this->skipForMissingDb()) {
@@ -501,9 +496,7 @@ class DirectorPropertyTest extends BaseTestCase
         $parent->store();
     }
 
-    /**
-     * @dataProvider provideDatalistTypes
-     */
+    #[DataProvider('provideDatalistTypes')]
     public function testSwitchingToDatalistIsRejectedWhenASensitiveChildStillExists(string $datalistType): void
     {
         if ($this->skipForMissingDb()) {
@@ -554,7 +547,7 @@ class DirectorPropertyTest extends BaseTestCase
         $this->assertEquals('dynamic-array', $reloaded->get('value_type'));
     }
 
-    public function provideDatalistTypes(): array
+    public static function provideDatalistTypes(): array
     {
         return [
             'datalist-strict'     => ['datalist-strict'],

@@ -12,6 +12,7 @@ use Icinga\Module\Director\Objects\HostGroupMembershipResolver;
 use Icinga\Module\Director\Objects\IcingaObject;
 use Icinga\Module\Director\Repository\IcingaTemplateRepository;
 use Icinga\Module\Director\Test\BaseTestCase;
+use PHPUnit\Framework\Attributes\Depends;
 
 class HostGroupMembershipResolverTest extends BaseTestCase
 {
@@ -211,10 +212,9 @@ class HostGroupMembershipResolverTest extends BaseTestCase
      *
      * @throws DuplicateKeyException
      * @throws \Icinga\Exception\ConfigurationError
-     *
-     * @depends testCreateHosts
-     * @depends testCreateHostgroups
      */
+    #[Depends('testCreateHosts')]
+    #[Depends('testCreateHostgroups')]
     public function testAddStaticGroups()
     {
         // add group to template
@@ -235,9 +235,8 @@ class HostGroupMembershipResolverTest extends BaseTestCase
      *
      * - all but first should have static1
      * - first should have static2
-     *
-     * @depends testAddStaticGroups
      */
+    #[Depends('testAddStaticGroups')]
     public function testStaticResolvedMappings()
     {
         $resolved = $this->resolved();
@@ -284,9 +283,7 @@ class HostGroupMembershipResolverTest extends BaseTestCase
         }
     }
 
-    /**
-     * @depends testCreateHostgroups
-     */
+    #[Depends('testCreateHostgroups')]
     public function testApplyResolvedMappings()
     {
         $resolved = $this->resolved();
@@ -314,9 +311,8 @@ class HostGroupMembershipResolverTest extends BaseTestCase
     /**
      * @throws DuplicateKeyException
      * @throws \Icinga\Exception\ConfigurationError
-     *
-     * @depends testAddStaticGroups
      */
+    #[Depends('testAddStaticGroups')]
     public function testChangeAppliedGroupsAfterStatic()
     {
         $filter = 'host.vars.match_var=%22magic*%22';
@@ -341,11 +337,10 @@ class HostGroupMembershipResolverTest extends BaseTestCase
     /**
      * @throws \Icinga\Exception\ConfigurationError
      * @throws \Zend_Db_Adapter_Exception
-     *
-     * @depends testStaticResolvedMappings
-     * @depends testApplyResolvedMappings
-     * @depends testChangeAppliedGroupsAfterStatic
      */
+    #[Depends('testStaticResolvedMappings')]
+    #[Depends('testApplyResolvedMappings')]
+    #[Depends('testChangeAppliedGroupsAfterStatic')]
     public function testFullRecheck()
     {
         $resolver = new HostGroupMembershipResolver($this->getDb());
