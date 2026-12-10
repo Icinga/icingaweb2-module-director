@@ -36,6 +36,11 @@ class IcingaHostTest extends BaseTestCase
         );
     }
 
+    public function testHasNoRelatedSets(): void
+    {
+        $this->assertSame([], IcingaHost::create()->listRelatedSets());
+    }
+
     public function testCanBeReplaced()
     {
         $host = $this->host();

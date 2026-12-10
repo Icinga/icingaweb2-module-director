@@ -350,6 +350,10 @@ class SyncPropertyForm extends DirectorObjectForm
             foreach ($dummy->listMultiRelations() as $prop) {
                 $props[$prop] = sprintf('%s (%s)', $prop, $this->translate('a list'));
             }
+
+            foreach ($dummy->listRelatedSets() as $prop) {
+                $props[$prop] = sprintf('%s (%s)', $prop, $this->translate('a list'));
+            }
         }
 
         ksort($props);

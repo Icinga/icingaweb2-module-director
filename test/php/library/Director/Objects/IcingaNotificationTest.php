@@ -30,6 +30,11 @@ class IcingaNotificationTest extends BaseTestCase
         );
     }
 
+    public function testHasStatesAndTypesAsRelatedSets(): void
+    {
+        $this->assertEqualsCanonicalizing(['states', 'types'], IcingaNotification::create()->listRelatedSets());
+    }
+
     public function testCanBeStoredAndDeletedWithRelatedUserPassedAsString()
     {
         if ($this->skipForMissingDb()) {
