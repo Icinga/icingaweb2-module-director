@@ -3,11 +3,11 @@ name: PHP Tests
 on:
   push:
     branches:
-      - master
       - release/*
+      - support/*
   pull_request:
     branches:
-      - master
+      - support/*
 
 jobs:
   lint:
