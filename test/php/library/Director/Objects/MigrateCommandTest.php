@@ -15,6 +15,7 @@ use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\Objects\IcingaHostField;
 use Icinga\Module\Director\Test\BaseTestCase;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
 use Tests\Icinga\Module\Director\Lib\Objects\TestableMigrateCommand;
@@ -2190,9 +2191,7 @@ class MigrateCommandTest extends BaseTestCase
         }
     }
 
-    /**
-     * @dataProvider provideDatabaseErrors
-     */
+    #[DataProvider('provideDatabaseErrors')]
     public function testCleanupOnlyAsksForARerunOnLockErrors(array $errorInfo, bool $isLockError): void
     {
         if ($this->skipForMissingDb()) {
@@ -2227,7 +2226,7 @@ class MigrateCommandTest extends BaseTestCase
         $this->assertTrue($this->datafieldExists($db, self::VAR_CHECK_INTERVAL), 'nothing may be deleted');
     }
 
-    public function provideDatabaseErrors(): array
+    public static function provideDatabaseErrors(): array
     {
         return [
             'MySQL lock wait timeout'      => [['HY000', 1205, 'Lock wait timeout exceeded'], true],
