@@ -45,6 +45,9 @@ pending database migrations to an imported old database snapshot.
 <a name="upgrade-to-1.11.x"></a>Upgrading to 1.11.x
 --------------------------------------------------
 
+PHP 8.2 is required since v1.11.10. The `icinga-php-thirdparty` (>=0.15.3)
+release that v1.11.9 requires already does not run on older PHP versions.
+
 Before upgrading, please upgrade the [incubator module](https://github.com/Icinga/icingaweb2-module-incubator)
 to (at least) v0.22.0. As always, you'll be prompted to apply pending Database
 Migrations.
