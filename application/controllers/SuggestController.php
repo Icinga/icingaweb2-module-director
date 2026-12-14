@@ -302,6 +302,13 @@ class SuggestController extends ActionController
         $datalistType = 'Icinga\\Module\\Director\\DataType\\DataTypeDatalist';
         $db = $this->db()->getDbAdapter();
 
+        if ($this->db()->isPgsql()) {
+            // setting_value is text, PostgreSQL doesn't coerce it to the integer id implicitly
+            $datalistJoin = 'CAST(l.id AS TEXT) = sid.setting_value';
+        } else {
+            $datalistJoin = 'l.id = sid.setting_value';
+        }
+
         $query = $db->select()
             ->from(['f' => 'director_datafield'], [])
             ->join(
@@ -311,7 +318,7 @@ class SuggestController extends ActionController
             )
             ->join(
                 ['l' => 'director_datalist'],
-                'l.id = sid.setting_value',
+                $datalistJoin,
                 []
             )
             ->join(
