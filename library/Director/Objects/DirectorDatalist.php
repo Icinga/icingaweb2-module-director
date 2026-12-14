@@ -98,12 +98,6 @@ class DirectorDatalist extends DbObject implements ExportInterface
 
         $db = $this->getDb();
 
-        if ($this->getConnection()->getDbType() === 'pgsql') {
-            $datalistJoin = 'l.id = CAST(dfs.setting_value AS INTEGER)';
-        } else {
-            $datalistJoin = 'l.id = dfs.setting_value';
-        }
-
         $dataFieldsCheck = $db->select()
             ->from(['df' => 'director_datafield'], ['varname'])
             ->join(
@@ -113,7 +107,7 @@ class DirectorDatalist extends DbObject implements ExportInterface
             )
             ->join(
                 ['l' => 'director_datalist'],
-                $datalistJoin,
+                'l.id = ' . $this->getConnection()->castColToInteger('dfs.setting_value'),
                 []
             )
             ->where('datatype = ?', DataTypeDatalist::class)

@@ -311,7 +311,7 @@ class SuggestController extends ActionController
             )
             ->join(
                 ['l' => 'director_datalist'],
-                'l.id = sid.setting_value',
+                'l.id = ' . $this->db()->castColToInteger('sid.setting_value'),
                 []
             )
             ->join(

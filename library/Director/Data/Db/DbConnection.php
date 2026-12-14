@@ -40,4 +40,20 @@ class DbConnection extends IcingaDbConnection
 
         return $value;
     }
+
+    /**
+     * Prepare a text column of numbers for comparison with an integer column
+     *
+     * @param string $col
+     *
+     * @return string
+     */
+    public function castColToInteger(string $col): string
+    {
+        if (! $this->isPgsql()) {
+            return $col;
+        }
+
+        return "CAST($col AS INTEGER)";
+    }
 }
