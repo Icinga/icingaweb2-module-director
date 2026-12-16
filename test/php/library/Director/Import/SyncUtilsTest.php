@@ -7,6 +7,7 @@ namespace Tests\Icinga\Module\Director\IcingaConfig;
 
 use Icinga\Module\Director\Import\SyncUtils;
 use Icinga\Module\Director\Test\BaseTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class SyncUtilsTest extends BaseTestCase
 {
@@ -64,6 +65,29 @@ class SyncUtilsTest extends BaseTestCase
             2,
             SyncUtils::getSpecificValue($row, 'addresses.count')
         );
+    }
+
+    #[DataProvider('nonObjectDiskProvider')]
+    public function testNestedPathThroughNonObjectIsNull($disk)
+    {
+        $row = (object) [
+            'host' => 'web-prod-berlin-07.example.com',
+            'vars' => (object) ['disk' => (object) ['sda' => $disk]]
+        ];
+
+        $this->assertNull(SyncUtils::getSpecificValue($row, 'vars.disk.sda.size'));
+    }
+
+    public static function nonObjectDiskProvider()
+    {
+        return [
+            'null'   => [null],
+            'string' => ['256G'],
+            'int'    => [256],
+            'float'  => [2.5],
+            'bool'   => [false],
+            'array'  => [['size' => '256G']],
+        ];
     }
 
     public function testRootVariablesCanBeExtracted()
