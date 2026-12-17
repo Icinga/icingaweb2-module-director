@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Director\Controllers;
 
+use Icinga\Module\Director\Objects\IcingaCommand;
 use Icinga\Module\Director\Objects\IcingaUser;
 use Icinga\Module\Director\Restriction\HostgroupRestriction;
 use ipl\Html\Html;
@@ -210,15 +211,14 @@ class SuggestController extends ActionController
         return $this->fetchTemplateNames('icinga_scheduled_downtime');
     }
 
-    protected function suggestCheckcommandnames()
+    /**
+     * Get the names of the commands that hosts and services can use as check command
+     *
+     * @return string[]
+     */
+    protected function suggestCheckcommandnames(): array
     {
-        $db = $this->db()->getDbAdapter();
-        $query = $db->select()
-            ->from('icinga_command', 'object_name')
-            ->where('object_type != ?', 'template')
-            ->order('object_name');
-
-        return $db->fetchCol($query);
+        return IcingaCommand::fetchCheckCommandNames($this->db());
     }
 
     protected function fetchTemplateNames($table, $where = null)

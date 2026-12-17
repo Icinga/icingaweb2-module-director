@@ -236,6 +236,9 @@ class SyncruleController extends ActionController
                     $sync->apply();
                 }
             } catch (\Exception $e) {
+                // A branch store commits each activity on its own. Earlier objects stay
+                // staged and the reuse window would show them as a finished preview.
+                $branchStore->wipeBranch($tmpBranch, $after);
                 $this->content()->add(Hint::error($e->getMessage()));
                 return;
             }

@@ -35,6 +35,7 @@ abstract class SyncTest extends BaseTestCase
     public function setUp(): void
     {
         parent::setUp();
+        $this->skipForMissingDb();
         $this->source = ImportSource::create(array(
             'source_name'    => 'testimport',
             'provider_class' => 'Icinga\\Module\\Director\\Test\\ImportSourceDummy',
@@ -55,6 +56,12 @@ abstract class SyncTest extends BaseTestCase
 
     public function tearDown(): void
     {
+        if (! $this->hasDb()) {
+            parent::tearDown();
+
+            return;
+        }
+
         // properties should be deleted automatically
         if ($this->rule !== null && $this->rule->hasBeenLoadedFromDb()) {
             $this->rule->delete();

@@ -480,11 +480,21 @@ class DictionaryItem extends FieldsetElement
             ($this->fields['value_type'] ?? null) === 'datalist-non-strict'
             && self::fetchItemType(Uuid::fromBytes($this->fields['uuid'])) === 'string'
         ) {
-            $datalistEntries = array_flip(self::fetchDataListEntries(Uuid::fromBytes($this->fields['uuid'])));
+            $labels = self::fetchDataListEntries(Uuid::fromBytes($this->fields['uuid']));
+            $datalistEntries = array_flip($labels);
             $varValue = is_string($values['var'] ?? null) ? $values['var'] : '';
             $values['var'] = $varValue;
+            $stored = $this->fields['value'] ?? null;
 
-            if (isset($datalistEntries[$varValue])) {
+            if (
+                is_string($stored)
+                && ($values['var-search'] ?? null) === $stored
+                && ($labels[$stored] ?? $stored) === $varValue
+            ) {
+                // The field still shows the stored value, see prepare(). Keep it, also a text that is the
+                // label of an entry. Otherwise an untouched save would store the name of that entry instead.
+                $values['var-search'] = $stored;
+            } elseif (isset($datalistEntries[$varValue])) {
                 $values['var-search'] = $datalistEntries[$varValue];
                 $values['var-label'] = $varValue;
             } else {
@@ -783,7 +793,8 @@ class DictionaryItem extends FieldsetElement
      * Whether this item's own value is unchanged from what it started with
      *
      * Lets a parent fixed-array/fixed-dictionary tell an untouched child from an
-     * edited one. Resubmitting an already stored value must never count as a touch.
+     * edited one. Resubmitting an already stored value must never count as a touch,
+     * also when the field submits it as text, such as a number or the terms of an array.
      *
      * @return bool
      */
@@ -814,7 +825,22 @@ class DictionaryItem extends FieldsetElement
             return true;
         }
 
-        return $submitted === $stored;
+        if ($submitted === $stored) {
+            return true;
+        }
+
+        // A submitted field holds the text it shows.
+        if (is_int($stored) || is_float($stored)) {
+            // A number renders as this text.
+            return $submitted === (string) $stored;
+        }
+
+        if (is_array($stored) && $itemValue instanceof ArrayElement) {
+            // The terms show their items as this text, see ArrayElement::setValue().
+            return $submitted === array_map(strval(...), $stored);
+        }
+
+        return false;
     }
 
     /**
@@ -889,16 +915,12 @@ class DictionaryItem extends FieldsetElement
                 $values['value'] = $itemValue->getValue() ?? $defaultValue;
             }
 
-            // If a sensitive field still has the DUMMYPASSWORD placeholder, keep the old
-            // secret. A stored value of "0" is still a real, previously-set secret, not
-            // an absent one - only null/'' (never actually set, or explicitly cleared)
-            // skip the restore.
+            // An untouched field keeps the stored value with its type, so a number stays a number. A
+            // sensitive field still has the DUMMYPASSWORD placeholder then, which keeps the old secret.
+            // A stored value of "0" is still a real, previously-set secret, not an absent one.
             if (
-                $type === 'sensitive'
-                && $itemValue instanceof SensitiveElement
-                && $itemValue->wasSubmittedUnchanged()
-                && ($this->fields['value'] ?? null) !== null
-                && ($this->fields['value'] ?? '') !== ''
+                ! CustomVariablesForm::isValueUnset($this->fields['value'] ?? null)
+                && $this->isUnchanged()
             ) {
                 $values['value'] = $this->fields['value'];
             }

@@ -917,6 +917,7 @@ abstract class DbObject
      * @param  ?DbConnection $db
      * @return bool Whether storing succeeded. Always true, throws otherwise
      * @throws DuplicateKeyException
+     * @throws InvalidArgumentException When the object fails validation
      */
     public function store(?DbConnection $db = null)
     {

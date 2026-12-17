@@ -48,6 +48,9 @@ pending database migrations to an imported old database snapshot.
 
 PHP 8.2 is now required.
 
+Director 1.12 requires Icinga Web 2.14 or later. Upgrade Icinga Web first if you run an
+older release.
+
 A MySQL (>=8) or MariaDB (>=10.2.2) database is now required. Upgrade your
 database server first if you're on an older version, otherwise the schema
 migrations below will fail.
@@ -94,6 +97,23 @@ If you have a script or automation user writing to a `Data List` property
 through this endpoint, check it against the [updated
 rules](70-REST-API.md#Custom-Variables-not-configured) before upgrading,
 otherwise some of those writes may start failing.
+
+Director 1.12.2 accepts only a check command as `check_command` of a host or service.
+The object forms, the REST API, the CLI, sync, basket restore and the restore of an object
+from the activity log reject a command template, a notification command and an event
+command. A command without its own command type gets it from the command templates it
+imports. Objects that already use another kind of command keep it until their check
+command changes. The suggestions for the check command in the object forms list check
+commands only.
+
+The rule applies to writes of hosts and services. A command that a host or service already
+uses as its check command can still change into another kind of command, and the host or
+service keeps referencing it.
+
+Cloning an object that stores another kind of command fails, because the copy is a new
+object. This holds for the clone form, `icingacli director <type> clone`, flat clones and
+clones together with their services. `clone --replace` and a basket restore fail when they
+set that command on an object that does not store it yet.
 
 If you use `icingacli director migrate datafields` to move legacy Data
 Fields onto the new Custom Property system, note that a Data List field

@@ -553,18 +553,17 @@ class CustomVariablesForm extends CompatForm
 
             if (is_array($value) && ! empty($value)) {
                 if ($property['value_type'] === 'dynamic-dictionary') {
-                    // Keep numeric entry names as dictionary keys through storage and overrides.
-                    $value = (object) array_map(function ($entry) {
-                        if (! is_array($entry)) {
-                            return $entry;
-                        }
-
-                        $filtered = self::filterEmpty($entry);
-
-                        return empty($filtered) ? (object) [] : $filtered;
-                    }, $value);
+                    // Keep numeric entry and field names as dictionary keys through storage and overrides.
+                    $value = (object) array_map(
+                        fn($entry): mixed => is_array($entry) ? (object) self::filterEmpty($entry) : $entry,
+                        $value,
+                    );
                 } else {
                     $value = self::filterEmpty($value);
+                    if ($property['value_type'] === 'fixed-dictionary' && $value !== []) {
+                        // Keep numeric field names as dictionary keys through storage and overrides.
+                        $value = (object) $value;
+                    }
                 }
             }
 

@@ -341,6 +341,15 @@ Variable` action of its own.
   child template or the object itself can add further entries without
   losing the ones defined on parent templates.
 
+Saving keeps every value you did not edit exactly as it is stored, also the type
+of numbers and booleans and the shape of lists and dictionaries inside arrays
+and dictionaries, also in a browser without JavaScript. A list field in such a
+browser keeps its items and adds the items you type, separated by commas, such
+as `primary,0`. Text that contains an HTML character reference, such as
+`&amp;`, is an exception. Any save of the tab stores the referenced character
+instead, for example `&` for `&amp;`. A save without edits reports
+`There is nothing to change.`
+
 Removing an imported template can also remove a value that only got there
 because of it. If an object had overridden a value it inherited from a
 template, and that template is no longer imported (directly or through
