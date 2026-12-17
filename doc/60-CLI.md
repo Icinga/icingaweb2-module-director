@@ -460,10 +460,11 @@ They're being replaced by a new Custom Property system. Use
 `icingacli director migrate <action>` to move your existing Data Fields
 over to Custom Properties.
 
-| Action       | Description                                     |
-|--------------|--------------------------------------------------|
-| `summary`    | Show what would be migrated, nothing gets touched |
-| `datafields` | Run the migration                                 |
+| Action              | Description                                       |
+|---------------------|---------------------------------------------------|
+| `summary`           | Show what would be migrated, nothing gets touched |
+| `datafields`        | Run the migration                                 |
+| `cleanupDatafields` | Remove Data Fields that were migrated earlier     |
 
 ### Show what would be migrated
 
@@ -484,8 +485,9 @@ and totals for what would be migrated versus skipped.
 | Option                  | Description                                       |
 |--------------------------|---------------------------------------------------|
 | `--dry-run`              | Preview the migration, nothing gets written        |
-| `--delete`               | Remove a Data Field once it's been migrated        |
-|                          | (has no effect together with `--dry-run`)          |
+| `--delete`               | Remove a Data Field once it's been migrated,       |
+|                          | only the ones migrated by this run. Has no effect  |
+|                          | together with `--dry-run`                          |
 | `--allow-lossy-filters`  | Migrate a binding even if it has a var_filter,      |
 |                          | dropping the filter. Left alone by default          |
 | `--verbose`              | Print every Data Field as it's migrated or skipped |
@@ -506,6 +508,87 @@ has the same name, or when one of its bindings has a var_filter and
 you didn't pass `--allow-lossy-filters`.
 
 Run with `--verbose` to see the reason for each one.
+
+### Remove Data Fields that were migrated earlier
+
+#### Usage
+
+`icingacli director migrate cleanupDatafields [options]`
+
+#### Options
+
+| Option      | Description                                            |
+|-------------|--------------------------------------------------------|
+| `--dry-run` | Preview what would be removed, nothing gets written     |
+| `--verbose` | Print every Data Field as it's removed                  |
+
+Removes Data Fields that an earlier run migrated without `--delete`, together
+with their template assignments. A Data Field is only removed when a matching
+Custom Variable exists. If the type, the Data List or any template assignment
+differs, the Data Field is kept and the reason is printed. A Data Field whose
+Data List no longer exists is kept as well, and `migrate datafields` skips it.
+Pick an existing list for it, or remove it, and run the command again.
+
+The cleanup only looks at Data Fields that already have a Custom Variable with
+the same name. All other Data Fields stay as they are and are not mentioned in
+the output. These are:
+
+* Data Fields that were never migrated because their type is not supported
+* Data Fields that were never migrated because another Data Field has the same
+  name
+* Data Fields that have no Custom Variable yet
+
+At the end, the command prints two numbers: how many Data Fields were removed,
+and how many were kept. Each kept Data Field is listed above the numbers with
+the reason. To see which Data Fields can't be migrated at all, run
+`icingacli director migrate summary`.
+
+The names have to be spelled exactly the same, upper and lower case included.
+Icinga treats `snmpCommunity` and `snmpcommunity` as two different custom
+variables, so a Data Field whose Custom Variable only differs in case is kept.
+
+A template assignment that is missing on the Custom Variable keeps the Data
+Field, and the message names the template. Add the Custom Variable to that
+template, or remove the Data Field from it, and run the cleanup again. A
+different "required" flag doesn't count as a difference, the one on the Custom
+Variable is kept, as it was set after the migration. The command prints a
+notice for each one, also with `--dry-run`, so a required field that turns
+optional doesn't go unnoticed.
+
+A `var_filter` on a template assignment can't be carried over, so it is lost
+once the Data Field is removed. The command prints a warning for each one, also
+with `--dry-run`.
+
+A Data Field on a template that a Dictionary Data Field uses for its entries,
+or on a template that one imports, is kept too. The Dictionary editor still
+builds its form from those Data Fields.
+
+A value set after the migration, for example with `host set --vars.*`, doesn't
+know yet which Custom Variable it belongs to. If it stays that way, removing the
+Custom Variable from a template later leaves the value behind. So the cleanup
+connects these values to their Custom Variable first. It only does that when the
+host, or one of its templates, has the Custom Variable. If even one value has
+none, the cleanup can't tell where it belongs and keeps the Data Field.
+
+Before deleting anything, the cleanup checks everything again and locks what it
+checked. Until it's done, nobody can remove a Custom Variable from a template,
+change or delete it, or add a Data Field to a template. Those edits wait a
+moment. If the cleanup can't get its locks, it stops without deleting anything,
+and you can simply run it again.
+
+A value set with `host set --vars.*` or a new Dictionary Data Field can't be
+locked. So it's still best to run the cleanup while nobody is editing, like the
+migration itself.
+
+#### Examples
+
+```shell
+icingacli director migrate cleanupDatafields --dry-run --verbose
+```
+
+```shell
+icingacli director migrate cleanupDatafields --verbose
+```
 
 
 Configuration handling
