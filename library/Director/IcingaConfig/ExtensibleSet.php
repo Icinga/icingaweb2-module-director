@@ -150,18 +150,39 @@ class ExtensibleSet
         return $this->fromDb !== null;
     }
 
+    /**
+     * Compare two lists of values, the order does not matter
+     *
+     * The database hands values back sorted, an import may not. A missing
+     * list and an empty one look the same in the database, so they match.
+     *
+     * @param array|null $current
+     * @param array|null $stored
+     *
+     * @return bool
+     */
+    protected function hasSameValues(?array $current, ?array $stored): bool
+    {
+        $current ??= [];
+        $stored ??= [];
+        sort($current);
+        sort($stored);
+
+        return $current === $stored;
+    }
+
     public function hasBeenModified()
     {
         if ($this->hasBeenLoadedFromDb()) {
-            if ($this->ownValues !== $this->fromDb['override']) {
+            if (! $this->hasSameValues($this->ownValues, $this->fromDb['override'])) {
                 return true;
             }
 
-            if ($this->plusValues !== $this->fromDb['extend']) {
+            if (! $this->hasSameValues($this->plusValues, $this->fromDb['extend'])) {
                 return true;
             }
 
-            if ($this->minusValues !== $this->fromDb['blacklist']) {
+            if (! $this->hasSameValues($this->minusValues, $this->fromDb['blacklist'])) {
                 return true;
             }
 

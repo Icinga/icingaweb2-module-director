@@ -162,4 +162,40 @@ class ExtensibleSetTest extends BaseTestCase
             $set->renderAs('key_name')
         );
     }
+
+    public function testSameValuesInAnotherOrderAreNotAModification(): void
+    {
+        $set = new ExtensibleSet(['Critical', 'OK', 'Warning']);
+        $set->setBeingLoadedFromDb();
+
+        $set->set(['Warning', 'Critical', 'OK']);
+
+        $this->assertFalse($set->hasBeenModified());
+    }
+
+    public function testExtendedAndBlacklistedValuesInAnotherOrderAreNotAModification(): void
+    {
+        $set = new ExtensibleSet(['Critical', 'OK', 'Warning']);
+        $set->extend(['Down', 'Up']);
+        $set->blacklist(['Critical', 'Warning']);
+        $set->setBeingLoadedFromDb();
+
+        $set->set((object) [
+            'override'  => ['Warning', 'OK', 'Critical'],
+            'extend'    => ['Up', 'Down'],
+            'blacklist' => ['Warning', 'Critical'],
+        ]);
+
+        $this->assertFalse($set->hasBeenModified());
+    }
+
+    public function testDifferentValuesAreStillAModification(): void
+    {
+        $set = new ExtensibleSet(['Critical', 'OK', 'Warning']);
+        $set->setBeingLoadedFromDb();
+
+        $set->set(['Warning', 'Critical']);
+
+        $this->assertTrue($set->hasBeenModified());
+    }
 }

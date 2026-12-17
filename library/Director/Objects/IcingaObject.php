@@ -194,6 +194,11 @@ abstract class IcingaObject extends DbObject implements IcingaConfigRenderer
         return array_keys($this->multiRelations);
     }
 
+    public function listRelatedSets(): array
+    {
+        return array_keys($this->relatedSets);
+    }
+
     public function getMultiRelation($property)
     {
         if (! $this->hasLoadedMultiRelation($property)) {
