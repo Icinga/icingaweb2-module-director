@@ -48,13 +48,19 @@ class SyncUtils
      * and a key vars.disk.sda given as [ 'vars', 'disk', 'sda' ] this would
      * return { size => '255GB' }
      *
-     * @param  string $val  The value to extract data from
-     * @param  array  $keys A list of nested keys pointing to desired data
+     * Returns null when the path runs into something that is not an object
+     *
+     * @param  mixed $val   The value to extract data from
+     * @param  array $keys  A list of nested keys pointing to desired data
      *
      * @return mixed
      */
     public static function getDeepValue($val, array $keys)
     {
+        if (! is_object($val)) {
+            return null;
+        }
+
         $key = array_shift($keys);
         if (! property_exists($val, $key)) {
             return null;
