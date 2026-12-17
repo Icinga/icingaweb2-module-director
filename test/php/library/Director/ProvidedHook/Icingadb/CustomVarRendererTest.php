@@ -8,8 +8,12 @@ namespace Tests\Icinga\Module\Director\ProvidedHook\Icingadb;
 use Icinga\Application\Config;
 use Icinga\Module\Director\CustomVariable\CustomVariable;
 use Icinga\Module\Director\Daemon\Logger;
+use Icinga\Module\Director\DataType\DataTypeDatalist;
 use Icinga\Module\Director\Db\DbUtil;
+use Icinga\Module\Director\Objects\DirectorDatafield;
 use Icinga\Module\Director\Objects\DirectorDatafieldCategory;
+use Icinga\Module\Director\Objects\DirectorDatalist;
+use Icinga\Module\Director\Objects\DirectorDatalistEntry;
 use Icinga\Module\Director\Objects\DirectorProperty;
 use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\ProvidedHook\Icingadb\CustomVarRenderer;
@@ -89,6 +93,59 @@ class CustomVarRendererTest extends BaseTestCase
 
         $this->assertArrayHasKey(self::PROPERTY_KEY, $result);
         $this->assertEquals(self::CATEGORY_NAME, $result[self::PROPERTY_KEY]['category']);
+    }
+
+    public function testDataListValueOfADataFieldShowsItsLabel(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $db = $this->getDb();
+        $dba = $db->getDbAdapter();
+        $hostName = self::PREFIX . 'web01.example.com';
+        $listName = self::PREFIX . 'datacenters';
+        $varName = self::PREFIX . 'datacenter';
+
+        $list = DirectorDatalist::create(['list_name' => $listName, 'owner' => 'test'], $db);
+        $list->store();
+        DirectorDatalistEntry::create([
+            'list_id'     => $list->get('id'),
+            'entry_name'  => 'fra1',
+            'entry_value' => 'Frankfurt',
+            'format'      => 'string',
+        ], $db)->store();
+        $field = DirectorDatafield::create([
+            'varname'     => $varName,
+            'caption'     => 'Datacenter',
+            'datatype'    => DataTypeDatalist::class,
+            'datalist_id' => $list->get('id'),
+        ], $db);
+        $field->store();
+        $host = IcingaHost::create(['object_name' => $hostName, 'object_type' => 'object'], $db);
+        $host->store();
+        $dba->insert('icinga_host_field', [
+            'host_id'      => $host->get('id'),
+            'datafield_id' => $field->get('id'),
+            'is_required'  => 'n',
+        ]);
+
+        try {
+            $model = new Host();
+            $model->name = $hostName;
+            $renderer = new CustomVarRenderer();
+
+            $this->assertTrue($renderer->prefetchForObject($model));
+            $caption = $renderer->renderCustomVarValue($varName, 'fra1');
+
+            // A broken lookup is only logged, the value then has no label
+            $this->assertNotNull($caption);
+            $this->assertSame('<span title="Frankfurt [fra1]">Frankfurt</span>', $caption->render());
+        } finally {
+            $host->delete();
+            $dba->delete('director_datafield', $dba->quoteInto('varname = ?', $varName));
+            $dba->delete('director_datalist', $dba->quoteInto('list_name = ?', $listName));
+        }
     }
 
     public function testSameNamedChildrenInDifferentDictionariesDoNotShareVisibility(): void
