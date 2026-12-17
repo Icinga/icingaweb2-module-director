@@ -71,7 +71,9 @@ v1.12.0
 ### Kickstart
 
 - Feature: Add `--kickstart` flag to `icingacli director daemon run`, running kickstart as part of daemon startup (#3046)
-- Feature: Add `--import`, `--run-sync` and `--deploy` flags to `icingacli director daemon run`, so restoring a basket snapshot, syncing and deploying config can also run at daemon startup; a failed kickstart import rolls back, and an interrupted deployment is retried automatically on the next startup (#3075)
+- Feature: Add `--import-basket`, `--run-automation` and `--deploy` flags to `icingacli director daemon run`, so
+  restoring basket snapshots, running import sources and sync rules, and deploying config can also run at daemon startup.
+  A failed kickstart import rolls back, and an interrupted deployment is retried automatically on the next startup (#3075)
 
 ### CLI
 
