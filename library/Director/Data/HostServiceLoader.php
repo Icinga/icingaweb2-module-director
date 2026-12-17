@@ -11,6 +11,7 @@ use Icinga\Authentication\Auth;
 use Icinga\Data\SimpleQuery;
 use Icinga\Module\Director\Db;
 use Icinga\Module\Director\Db\AppliedServiceSetLoader;
+use Icinga\Module\Director\Db\DbUtil;
 use Icinga\Module\Director\Objects\IcingaHost;
 use Icinga\Module\Director\Objects\IcingaService;
 use Icinga\Module\Director\Objects\IcingaServiceSet;
@@ -167,7 +168,10 @@ class HostServiceLoader
         }
         $services = [];
         foreach ($rows as $row) {
-            $service = IcingaService::loadWithUniqueId(Uuid::fromBytes($row->uuid), $this->connection);
+            $service = IcingaService::loadWithUniqueId(
+                Uuid::fromBytes(DbUtil::binaryResult($row->uuid)),
+                $this->connection
+            );
             if ($this->resolveObjects) {
                 $service = $service::fromPlainObject($service->toPlainObject(true), $this->connection);
             }

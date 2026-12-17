@@ -626,7 +626,7 @@ abstract class ObjectController extends ActionController
                 $datalistItemType = $db->fetchOne(
                     $db->select()
                         ->from(['cdp' => 'director_property'], ['value_type' => 'cdp.value_type'])
-                        ->where('cdp.parent_uuid = ?', DbUtil::quoteBinaryCompat($row['uuid'], $db))
+                        ->where('cdp.parent_uuid = ?', DbUtil::quoteBinaryCompat($propertyData['uuid'], $db))
                 );
             }
 
@@ -956,7 +956,10 @@ abstract class ObjectController extends ActionController
                 ]
             )->where("parent_uuid = ?", DbUtil::quoteBinaryCompat($dictionaryUuid, $db->getDbAdapter()));
 
-        return $db->getDbAdapter()->fetchAll($query, fetchMode: PDO::FETCH_ASSOC);
+        return array_map(
+            DbUtil::normalizeRow(...),
+            $db->getDbAdapter()->fetchAll($query, fetchMode: PDO::FETCH_ASSOC)
+        );
     }
 
     /**
