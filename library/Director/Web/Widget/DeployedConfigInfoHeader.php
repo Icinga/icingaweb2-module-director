@@ -35,6 +35,9 @@ class DeployedConfigInfoHeader extends HtmlDocument
     /** @var Branch */
     protected $branch;
 
+    /** @var bool */
+    protected $showConfig = true;
+
     public function __construct(
         IcingaConfig $config,
         Db $db,
@@ -49,6 +52,17 @@ class DeployedConfigInfoHeader extends HtmlDocument
         if ($deploymentId) {
             $this->deploymentId = (int) $deploymentId;
         }
+    }
+
+    /**
+     * Hide the links that lead to config contents (activity, diff), for users
+     * who may deploy but not see the rendered configuration
+     */
+    public function setShowConfig(bool $showConfig): self
+    {
+        $this->showConfig = $showConfig;
+
+        return $this;
     }
 
     /**
@@ -70,27 +84,26 @@ class DeployedConfigInfoHeader extends HtmlDocument
                 ->handleRequest();
         }
 
+        $actions = [$deployForm];
+        if ($this->showConfig) {
+            $actions[] = Html::tag('br');
+            $actions[] = Link::create(
+                $this->translate('Last related activity'),
+                'director/config/activity',
+                ['checksum' => $config->getLastActivityHexChecksum()],
+                ['class' => 'icon-clock', 'data-base-target' => '_next']
+            );
+            $actions[] = Html::tag('br');
+            $actions[] = Link::create(
+                $this->translate('Diff with other config'),
+                'director/config/diff',
+                ['left' => $config->getHexChecksum()],
+                ['class' => 'icon-flapping', 'data-base-target' => '_self']
+            );
+        }
+
         $links = new NameValueTable();
-        $links->addNameValueRow(
-            $this->translate('Actions'),
-            [
-                $deployForm,
-                Html::tag('br'),
-                Link::create(
-                    $this->translate('Last related activity'),
-                    'director/config/activity',
-                    ['checksum' => $config->getLastActivityHexChecksum()],
-                    ['class' => 'icon-clock', 'data-base-target' => '_next']
-                ),
-                Html::tag('br'),
-                Link::create(
-                    $this->translate('Diff with other config'),
-                    'director/config/diff',
-                    ['left' => $config->getHexChecksum()],
-                    ['class' => 'icon-flapping', 'data-base-target' => '_self']
-                )
-            ]
-        )->addNameValueRow(
+        $links->addNameValueRow($this->translate('Actions'), $actions)->addNameValueRow(
             $this->translate('Statistics'),
             sprintf(
                 $this->translate('%d files rendered in %0.2fs'),

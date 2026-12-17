@@ -274,7 +274,13 @@ class ConfigController extends ActionController
         if ($this->sendNotFoundForRestApi()) {
             return;
         }
-        $this->assertPermission('director/showconfig');
+        // Deploying needs this page: "Render config" leads here, and the
+        // deploy button lives in its header. Users with director/deploy but
+        // without director/showconfig get the header without the files.
+        if (! $this->hasPermission(Permission::DEPLOY)) {
+            $this->assertPermission(Permission::SHOW_CONFIG);
+        }
+        $showConfig = $this->hasPermission(Permission::SHOW_CONFIG);
         $config = IcingaConfig::load(
             hex2bin($this->params->getRequired('checksum')),
             $this->db()
@@ -296,18 +302,20 @@ class ConfigController extends ActionController
         ])->activate('config');
 
         $this->addTitle($this->translate('Generated config'));
-        $this->content()->add(new DeployedConfigInfoHeader(
+        $this->content()->add((new DeployedConfigInfoHeader(
             $config,
             $this->db(),
             $this->api(),
             $this->getBranch(),
             $deploymentId
-        ));
+        ))->setShowConfig($showConfig));
 
-        GeneratedConfigFileTable::load($config, $this->db())
-            ->setActiveFilename($this->params->get('active_file'))
-            ->setDeploymentId($deploymentId)
-            ->renderTo($this);
+        if ($showConfig) {
+            GeneratedConfigFileTable::load($config, $this->db())
+                ->setActiveFilename($this->params->get('active_file'))
+                ->setDeploymentId($deploymentId)
+                ->renderTo($this);
+        }
     }
 
     /**
