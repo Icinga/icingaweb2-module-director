@@ -25,6 +25,7 @@ class ServiceOverrideCustomPropertiesTest extends BaseTestCase
     private const SERVICE_TEMPLATE = '___TEST___generic-service';
     private const APPLY_RULE = '___TEST___http';
     private const HOST = '___TEST___web01.example.com';
+    private const HOST_TEMPLATE = '___TEST___generic-host';
 
     private const TIMEOUT_VAR = '___TEST___check_timeout';
     private const URI_VAR = '___TEST___http_uri';
@@ -88,18 +89,59 @@ class ServiceOverrideCustomPropertiesTest extends BaseTestCase
         );
     }
 
-    public function testCustomVariablesTabOfTheServiceOmitsCommandProperties(): void
+    public function testServiceTabShowsCommandPropertiesWithoutUsingHostOverrides(): void
     {
         if ($this->skipForMissingDb()) {
             return;
         }
 
         $apply = $this->createApplyRuleWithProperties();
-        $this->createHost((object) []);
+        $this->createHost((object) [self::URI_VAR => '/host-only']);
 
         $rows = $this->fetchRows($apply, false);
 
-        $this->assertSame([self::SSL_VAR, self::NOTES_VAR], $this->sortedKeys($rows));
+        $this->assertSame(
+            [self::TIMEOUT_VAR, self::SSL_VAR, self::URI_VAR, self::NOTES_VAR],
+            $this->sortedKeys($rows),
+        );
+        $this->assertArrayNotHasKey('value', $rows[self::URI_VAR]);
+        $this->assertTrue($rows[self::SSL_VAR]['required']);
+        foreach ([self::TIMEOUT_VAR, self::URI_VAR] as $key) {
+            $this->assertFalse($rows[$key]['allow_removal']);
+            $this->assertFalse($rows[$key]['required']);
+        }
+    }
+
+    public function testHostAndServiceTemplatesListTheirCheckCommandProperties(): void
+    {
+        if ($this->skipForMissingDb()) {
+            return;
+        }
+
+        $this->createApplyRuleWithProperties();
+        $this->createHost((object) []);
+        $db = $this->getDb();
+        $hostTemplate = IcingaHost::create([
+            'object_name'   => self::HOST_TEMPLATE,
+            'object_type'   => 'template',
+            'check_command' => self::COMMAND,
+        ], $db);
+        $hostTemplate->store();
+
+        $hostRows = $this->fetchRows($hostTemplate, false);
+        $serviceTemplate = IcingaService::load([
+            'object_name' => self::SERVICE_TEMPLATE,
+            'object_type' => 'template',
+        ], $db);
+        $serviceRows = $this->fetchRows($serviceTemplate, false);
+        $this->assertSame([self::TIMEOUT_VAR, self::SSL_VAR, self::URI_VAR], $this->sortedKeys($hostRows));
+        $this->assertSame(
+            [self::TIMEOUT_VAR, self::SSL_VAR, self::URI_VAR, self::NOTES_VAR],
+            $this->sortedKeys($serviceRows),
+        );
+        $this->assertFalse($hostRows[self::SSL_VAR]['required']);
+        $this->assertTrue($serviceRows[self::SSL_VAR]['required']);
+        $this->assertSame($hostRows[self::URI_VAR]['uuid'], $serviceRows[self::URI_VAR]['uuid']);
     }
 
     private function createApplyRuleWithProperties(): IcingaService
@@ -182,7 +224,7 @@ class ServiceOverrideCustomPropertiesTest extends BaseTestCase
     /**
      * @return array<string, array<string, mixed>>
      */
-    private function fetchRows(IcingaService $apply, bool $isOverrideVars): array
+    private function fetchRows(IcingaObject $object, bool $isOverrideVars): array
     {
         $db = $this->getDb();
         $controller = (new ReflectionClass(HostController::class))->newInstanceWithoutConstructor();
@@ -193,7 +235,7 @@ class ServiceOverrideCustomPropertiesTest extends BaseTestCase
         })->call($controller);
 
         return self::callMethod($controller, 'getObjectCustomProperties', [
-            IcingaService::loadWithAutoIncId((int) $apply->get('id'), $db),
+            $object::loadWithAutoIncId((int) $object->get('id'), $db),
             $isOverrideVars,
         ]);
     }
@@ -216,8 +258,10 @@ class ServiceOverrideCustomPropertiesTest extends BaseTestCase
         $db = $this->getDb();
         $dba = $db->getDbAdapter();
 
-        if (IcingaHost::exists(self::HOST, $db)) {
-            IcingaHost::load(self::HOST, $db)->delete();
+        foreach ([self::HOST, self::HOST_TEMPLATE] as $name) {
+            if (IcingaHost::exists($name, $db)) {
+                IcingaHost::load($name, $db)->delete();
+            }
         }
 
         foreach ([self::APPLY_RULE, self::SERVICE_TEMPLATE] as $name) {
