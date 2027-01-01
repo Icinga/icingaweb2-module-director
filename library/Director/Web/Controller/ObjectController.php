@@ -734,7 +734,7 @@ abstract class ObjectController extends ActionController
             unset($storedVars->{'_override_servicevars'});
         }
 
-        $vars = json_decode(json_encode($storedVars), true);
+        $vars = json_decode(json_encode($storedVars, JSON_PRESERVE_ZERO_FRACTION), true);
         $inheritedVars = json_decode(json_encode($object->getInheritedVars()), JSON_OBJECT_AS_ARRAY);
         $origins = $object->getOriginsVars();
 
@@ -1040,10 +1040,12 @@ abstract class ObjectController extends ActionController
                 $serviceName = $this->params->getRequired('service');
             }
 
-            $vars = json_decode(json_encode($this->object->getOverriddenServiceVars($serviceName)), true);
+            $storedVars = $this->object->getOverriddenServiceVars($serviceName);
         } else {
-            $vars = json_decode(json_encode($object->getVars()), true);
+            $storedVars = $object->getVars();
         }
+
+        $vars = json_decode(json_encode($storedVars, JSON_PRESERVE_ZERO_FRACTION), true);
 
         $result = [];
         foreach ($properties as $row) {

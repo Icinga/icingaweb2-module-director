@@ -8,6 +8,7 @@ namespace Icinga\Module\Director\Controllers;
 use gipfl\IcingaWeb2\Link;
 use gipfl\Web\Widget\Hint;
 use Icinga\Date\DateFormatter;
+use Icinga\Exception\IcingaException;
 use Icinga\Module\Director\Data\Db\DbObjectStore;
 use Icinga\Module\Director\Data\Db\DbObjectTypeRegistry;
 use Icinga\Module\Director\Db\Branch\Branch;
@@ -247,6 +248,13 @@ class SyncruleController extends ActionController
             }
             $changes->renderTo($this);
         } else {
+            try {
+                $sync->assertValidCheckCommands();
+            } catch (IcingaException $e) {
+                $this->content()->add(Hint::error($e->getMessage()));
+                return;
+            }
+
             if (empty($modifications)) {
                 $this->showInSync();
                 return;

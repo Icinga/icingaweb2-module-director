@@ -17,6 +17,7 @@ use Icinga\Module\Director\Objects\IcingaObject;
 use Icinga\Module\Director\Objects\IcingaService;
 use Icinga\Module\Director\Objects\IcingaServiceSet;
 use Icinga\Module\Director\Web\Form\DirectorForm;
+use stdClass;
 
 class IcingaCloneObjectForm extends DirectorForm
 {
@@ -220,65 +221,91 @@ class IcingaCloneObjectForm extends DirectorForm
             $fields = [];
         }
 
+        $storeClone = fn() => $this->storeClone($new, $services, $sets, $fields);
+        if ($isBranch) {
+            // A branch store runs each activity in its own transaction.
+            $storeClone();
+        } else {
+            // A service or set that cannot be stored must not leave an incomplete clone behind.
+            $connection->runFailSafeTransaction($storeClone);
+        }
+
+        if ($new instanceof IcingaServiceSet) {
+            $this->setSuccessUrl(
+                'director/serviceset',
+                $new->getUrlParams()
+            );
+        } else {
+            $this->setSuccessUrl(
+                $this->baseObjectUrl ?: 'director/' . strtolower($type),
+                $new->getUrlParams()
+            );
+        }
+
+        $this->redirectOnSuccess($msg);
+    }
+
+    /**
+     * Store the clone together with the services, service sets and fields to clone
+     *
+     * @param IcingaObject $new
+     * @param IcingaService[] $services Services of the original
+     * @param IcingaServiceSet[] $sets Service sets of the original
+     * @param stdClass[] $fields Field rows of the original
+     *
+     * @return void
+     */
+    protected function storeClone(IcingaObject $new, array $services, array $sets, array $fields): void
+    {
+        $connection = $this->object->getConnection();
+        $type = $this->object->getShortTableName();
+        $newName = $new->getObjectName();
+        $isBranch = $this->branch && $this->branch->isBranch();
+
         $store = new DbObjectStore($connection, $this->branch);
-        if ($store->store($new)) {
-            $newId = $new->get('id');
-            foreach ($services as $service) {
-                $clone = IcingaService::fromPlainObject(
-                    $service->toPlainObject(),
-                    $connection
-                );
+        $store->store($new);
+        $newId = $new->get('id');
+        foreach ($services as $service) {
+            $clone = IcingaService::fromPlainObject(
+                $service->toPlainObject(),
+                $connection
+            );
 
-                if ($new instanceof IcingaHost) {
-                    if ($isBranch) {
-                        $clone->set('host', $newName);
-                    } else {
-                        $clone->set('host_id', $newId);
-                    }
-                } elseif ($new instanceof IcingaServiceSet) {
-                    if ($isBranch) {
-                        $clone->set('service_set', $newName);
-                    } else {
-                        $clone->set('service_set_id', $newId);
-                    }
-                }
-
-                $store->store($clone);
-            }
-
-            foreach ($sets as $set) {
-                $newSet = IcingaServiceSet::fromPlainObject(
-                    $set->toPlainObject(),
-                    $connection
-                );
-
+            if ($new instanceof IcingaHost) {
                 if ($isBranch) {
-                    $newSet->set('host', $newName);
+                    $clone->set('host', $newName);
                 } else {
-                    $newSet->set('host_id', $newId);
+                    $clone->set('host_id', $newId);
                 }
-
-                $store->store($newSet);
+            } elseif ($new instanceof IcingaServiceSet) {
+                if ($isBranch) {
+                    $clone->set('service_set', $newName);
+                } else {
+                    $clone->set('service_set_id', $newId);
+                }
             }
 
-            foreach ($fields as $row) {
-                $row->{"{$type}_id"} = $newId;
-                $db->insert($table . '_field', (array) $row);
-            }
+            $store->store($clone);
+        }
 
-            if ($new instanceof IcingaServiceSet) {
-                $this->setSuccessUrl(
-                    'director/serviceset',
-                    $new->getUrlParams()
-                );
+        foreach ($sets as $set) {
+            $newSet = IcingaServiceSet::fromPlainObject(
+                $set->toPlainObject(),
+                $connection
+            );
+
+            if ($isBranch) {
+                $newSet->set('host', $newName);
             } else {
-                $this->setSuccessUrl(
-                    $this->baseObjectUrl ?: 'director/' . strtolower($type),
-                    $new->getUrlParams()
-                );
+                $newSet->set('host_id', $newId);
             }
 
-            $this->redirectOnSuccess($msg);
+            $store->store($newSet);
+        }
+
+        foreach ($fields as $row) {
+            $row->{"{$type}_id"} = $newId;
+            $connection->getDbAdapter()->insert($this->object->getTableName() . '_field', (array) $row);
         }
     }
 

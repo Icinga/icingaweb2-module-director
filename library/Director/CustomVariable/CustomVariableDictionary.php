@@ -42,7 +42,7 @@ class CustomVariableDictionary extends CustomVariable implements Countable
 
     public function getDbValue()
     {
-        return json_encode($this->getValue());
+        return json_encode($this->getValue(), JSON_PRESERVE_ZERO_FRACTION);
     }
 
     public function setValue($value)

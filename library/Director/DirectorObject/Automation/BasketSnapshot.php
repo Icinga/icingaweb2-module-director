@@ -33,6 +33,7 @@ use Icinga\Module\Director\Objects\IcingaUser;
 use Icinga\Module\Director\Objects\IcingaUserGroup;
 use Icinga\Module\Director\Objects\ImportSource;
 use Icinga\Module\Director\Objects\SyncRule;
+use Icinga\Module\Director\Repository\IcingaTemplateRepository;
 use InvalidArgumentException;
 use Ramsey\Uuid\UuidInterface;
 use RuntimeException;
@@ -325,6 +326,9 @@ class BasketSnapshot extends DbObject
             $propertyResolver->storeNewProperties();
             foreach ($this->restoreOrder as $typeName) {
                 $this->restoreType($all, $typeName, $fieldResolver, $connection, $propertyResolver);
+                // The types that follow resolve inherited properties, such as the command type of a check
+                // command. They must not see templates that were loaded before this restore changed them.
+                IcingaTemplateRepository::clear();
             }
             // Runs last on purpose, a restored host or service still carries its
             // own old vars, doing this any earlier just gets overwritten by that.

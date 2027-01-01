@@ -19,7 +19,9 @@ class CustomVariableArray extends CustomVariable
             return false;
         }
 
-        return $var->getDbValue() === $this->getDbValue();
+        // Without JSON_PRESERVE_ZERO_FRACTION, a whole-valued float encodes like its integer and the
+        // two compare equal.
+        return json_encode($var->getValue()) === json_encode($this->getValue());
     }
 
     public function getValue()
@@ -34,7 +36,7 @@ class CustomVariableArray extends CustomVariable
 
     public function getDbValue()
     {
-        return json_encode($this->getValue());
+        return json_encode($this->getValue(), JSON_PRESERVE_ZERO_FRACTION);
     }
 
     public function getDbFormat()
